@@ -1,0 +1,49 @@
+name: lsp-common
+
+artifactStorePath: .forge/artifact-store.yaml
+
+build:
+  - name: format-code
+    src: .
+    engine: forge://generic-builder
+    spec:
+      command: cargo
+      args: ["fmt", "-p", "lsp-common"]
+
+  - name: lsp-common
+    src: .
+    engine: forge://generic-builder
+    spec:
+      command: cargo
+      args: ["build", "--release", "-p", "lsp-common"]
+
+test:
+  - name: lint
+    runner: forge://generic-test-runner
+    spec:
+      command: cargo
+      args: ["clippy", "-p", "lsp-common", "--all-targets", "--", "-D", "warnings"]
+
+  - name: format-check
+    runner: forge://generic-test-runner
+    spec:
+      command: cargo
+      args: ["fmt", "-p", "lsp-common", "--", "--check"]
+
+  - name: no-comment
+    runner: forge://no-comment-lint
+    spec:
+      languages: [rust]
+
+  - name: unit
+    runner: forge://generic-test-runner
+    spec:
+      command: cargo
+      args: ["test", "-p", "lsp-common"]
+
+engines:
+  - alias: no-comment-lint
+    engine: ../forge-dev-codegen/cmd/no-comment-lint
+
+factory:
+  crate: lsp-common
