@@ -1,4 +1,4 @@
-name: lsp-common
+name: rust-lsp-common
 
 artifactStorePath: .forge/artifact-store.yaml
 
@@ -8,27 +8,27 @@ build:
     engine: forge://generic-builder
     spec:
       command: cargo
-      args: ["fmt", "-p", "lsp-common"]
+      args: ["fmt", "-p", "rust-lsp-common"]
 
-  - name: lsp-common
+  - name: rust-lsp-common
     src: .
     engine: forge://generic-builder
     spec:
       command: cargo
-      args: ["build", "--release", "-p", "lsp-common"]
+      args: ["build", "--release", "-p", "rust-lsp-common"]
 
 test:
   - name: lint
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["clippy", "-p", "lsp-common", "--all-targets", "--", "-D", "warnings"]
+      args: ["clippy", "-p", "rust-lsp-common", "--all-targets", "--", "-D", "warnings"]
 
   - name: format-check
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["fmt", "-p", "lsp-common", "--", "--check"]
+      args: ["fmt", "-p", "rust-lsp-common", "--", "--check"]
 
   - name: no-comment
     runner: forge://no-comment-lint
@@ -39,11 +39,11 @@ test:
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["test", "-p", "lsp-common"]
+      args: ["test", "-p", "rust-lsp-common"]
 
 engines:
   - alias: no-comment-lint
     engine: ../forge-dev-codegen/cmd/no-comment-lint
 
 factory:
-  crate: lsp-common
+  crate: rust-lsp-common
