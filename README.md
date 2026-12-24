@@ -1,3 +1,25 @@
 # rust-lsp-common
 
-rust-lsp-common is the shared base for the language servers of the devtools workspace. The crate is empty until its design is approved.
+rust-lsp-common gives a Rust tool a language server for its YAML files. An OpenAPI document describes the allowed keys of each file, and the command line and the editor report the same findings.
+
+| Layer | Content |
+|---|---|
+| `types` | `Document`, `Finding`, `Name`, `Target`, `Offer`, `Node` and the schema of an OpenAPI document |
+| `util` | reading of YAML with the place of each word, reading of OpenAPI documents, wording of the messages |
+| `port` | `Documents` returns the OpenAPI document of an address. `ProjectFiles` returns the files of one project |
+| `controller` | `LanguageController` checks files, completes words and finds the definition of a name |
+| `driver` | `LspDriver` speaks the language server protocol over stdin and stdout. The Cargo feature `server` switches the driver on |
+
+A tool passes one `FileKind` for each kind of file, an adapter for each port, and an implementation of `ControllerCalls`. `ControllerCalls` adds checks that no document can describe, for example the result of another program. The example in `examples/menu` shows a complete tool with the commands `menu check DIRECTORY` and `menu lsp`.
+
+## Cases
+
+`cases/README.md` describes every rule and every message. The valid list of cases stands in forge below `pkg/documentcontroller/cases`, and this directory is a copy until forge has a release with the list. The test stage `unit` writes the answers of this reader to `target/answers.json`.
+
+## Limits
+
+- The reader knows OpenAPI 3.0. The only form of OpenAPI 3.1 that the reader knows is a list of one type and `"null"` as the value of `type`.
+- A pattern for file names knows `*` inside one name. `**` has no special meaning.
+- The server reads a message of at most 64 MiB. A longer message, a broken header or a message without `Content-Length` ends the server with exit code 1 and the reason on stderr, because the start of the next message is unknown. A message with wrong JSON gets an error answer and the server continues.
+- A file outside of every workspace root still belongs to a project. The server finds the project by the file patterns of the tool.
+- The server reads the other files of a project again at each check. A change on the disk appears after the next change or save in the editor.

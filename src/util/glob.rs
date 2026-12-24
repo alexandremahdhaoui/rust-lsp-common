@@ -1,0 +1,73 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+pub fn matches(pattern: &str, path: &str) -> bool {
+    let (mut patterns, mut names) = (pattern.split('/'), path.split('/'));
+    loop {
+        match (patterns.next(), names.next()) {
+            (None, None) => return true,
+            (Some(pattern), Some(name)) if matches_name(pattern, name) => {}
+            _ => return false,
+        }
+    }
+}
+
+pub fn matches_name(pattern: &str, name: &str) -> bool {
+    let Some((start, rest)) = pattern.split_once('*') else {
+        return pattern == name;
+    };
+    let Some(mut left) = name.strip_prefix(start) else {
+        return false;
+    };
+    let mut parts: Vec<&str> = rest.split('*').collect();
+    let end = parts.pop().unwrap_or_default();
+    for part in parts {
+        match left.split_once(part) {
+            Some((_, after)) => left = after,
+            None => return false,
+        }
+    }
+    left.ends_with(end)
+}
+
+pub fn root_of<'a>(pattern: &str, path: &'a str) -> Option<&'a str> {
+    let depth = pattern.split('/').count();
+    let (start, _) = path.rmatch_indices('/').nth(depth - 1)?;
+    matches(pattern, &path[start + 1..]).then_some(&path[..start])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_star_stands_for_a_part_of_one_name() {
+        assert!(matches("api/*.v1.yaml", "api/menu.v1.yaml"));
+        assert!(matches("cmd/*/forge-dev.yaml", "cmd/a/forge-dev.yaml"));
+        assert!(matches("a*b*c", "a-b-b-c"));
+        assert!(!matches("cmd/*/forge-dev.yaml", "cmd/a/b/forge-dev.yaml"));
+        assert!(!matches("*.yaml", "a/b.yaml"));
+        assert!(!matches("aba*aba", "aba"));
+    }
+
+    #[test]
+    fn a_pattern_finds_the_root_of_a_project() {
+        assert_eq!(
+            root_of("src/lsp/*.yaml", "/home/me/tool/src/lsp/lsp.yaml"),
+            Some("/home/me/tool")
+        );
+        assert_eq!(root_of("menu.yaml", "/menu.yaml"), Some(""));
+        assert_eq!(root_of("menu.yaml", "/a/other.yaml"), None);
+    }
+}

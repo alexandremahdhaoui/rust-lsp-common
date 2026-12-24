@@ -1,0 +1,40 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+openapi: 3.0.3
+info: { title: The files of the example menu, version: v1 }
+paths: {}
+components:
+  schemas:
+    Menu:
+      type: object
+      required: [dishes]
+      properties:
+        dishes:
+          type: object
+          description: All dishes by their name
+          x-defines: dish
+          additionalProperties: { $ref: "#/components/schemas/Dish" }
+    Dish:
+      type: object
+      properties:
+        minutes: { type: integer, minimum: 1, description: Time to cook the dish }
+        course: { type: string, enum: [starter, main, dessert], description: Place in the meal }
+        hot: { type: boolean, description: Served hot }
+    Week:
+      type: object
+      properties:
+        monday: { type: string, x-refers: dish, description: Dish of the first day }
+        cook: { type: string, x-refers: guest, description: Guest who cooks }
