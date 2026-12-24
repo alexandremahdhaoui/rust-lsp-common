@@ -12,10 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::collections::BTreeMap;
+
 use serde_json::{json, Value};
 
-use crate::driver::lines::Lines;
 use crate::types::document::{Place, Position};
+use crate::util::lines::Lines;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encoding {
@@ -51,17 +53,7 @@ impl Encoding {
     }
 
     pub fn range(self, lines: &Lines, place: Place) -> Value {
-        let line = lines.line(place.line);
-        let character = |column: usize| {
-            line.chars()
-                .take(column - 1)
-                .map(|letter| self.units(letter))
-                .sum::<usize>()
-        };
-        json!({
-            "start": { "line": place.line - 1, "character": character(place.column) },
-            "end": { "line": place.line - 1, "character": character(place.end_column) },
-        })
+        Ranges::new(self, lines).range(place)
     }
 
     pub fn position(self, lines: &Lines, position: &Value) -> Option<Position> {
@@ -75,6 +67,42 @@ impl Encoding {
         Some(Position {
             line,
             column: before.count() + 1,
+        })
+    }
+}
+
+pub struct Ranges<'a> {
+    encoding: Encoding,
+    lines: &'a Lines,
+    units_before_column: BTreeMap<usize, Vec<usize>>,
+}
+
+impl<'a> Ranges<'a> {
+    pub fn new(encoding: Encoding, lines: &'a Lines) -> Self {
+        Self {
+            encoding,
+            lines,
+            units_before_column: BTreeMap::new(),
+        }
+    }
+
+    pub fn range(&mut self, place: Place) -> Value {
+        let (encoding, lines) = (self.encoding, self.lines);
+        let units = self
+            .units_before_column
+            .entry(place.line)
+            .or_insert_with(|| {
+                let letters = lines.line(place.line).chars();
+                let after_each_letter = letters.scan(0, |units, letter| {
+                    *units += encoding.units(letter);
+                    Some(*units)
+                });
+                std::iter::once(0).chain(after_each_letter).collect()
+            });
+        let character = |column: usize| units[(column - 1).min(units.len() - 1)];
+        json!({
+            "start": { "line": place.line - 1, "character": character(place.column) },
+            "end": { "line": place.line - 1, "character": character(place.end_column) },
         })
     }
 }

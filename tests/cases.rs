@@ -164,7 +164,7 @@ fn the_form_of_the_file_decides_what_is_checked() {
         ],
     );
     expect(
-        "a_merge_key_is_a_normal_key",
+        "a_merge_key_is_unknown",
         &[r#"menu.yaml:3:11-13 unknown-key: the key "<<" is unknown, the keys are cook, minutes"#],
     );
     let itself = lines("an_anchor_that_contains_itself");
@@ -189,6 +189,8 @@ fn a_plain_value_follows_the_core_schema_of_yaml() {
     assert_eq!(
         lines("texts_that_look_like_other_types"),
         [
+            r#"setup.yaml:2:5-8 wrong-type: the value yes is true in YAML 1.1 and a text in YAML 1.2, write true or "yes""#
+                .to_string(),
             no_text(5, "5-8", "1e3"),
             no_text(6, "5-9", "0x1F"),
             no_text(7, "5-9", ".inf"),
@@ -223,7 +225,7 @@ fn a_wrong_type_names_the_right_form() {
     );
     expect(
         "a_text_in_place_of_a_switch",
-        &["setup.yaml:1:9-12 wrong-type: the value yes is no boolean, write true or false"],
+        &["setup.yaml:1:9-12 wrong-type: the value yes is no boolean, write true or false without quotes"],
     );
     expect(
         "a_text_in_place_of_a_list_or_a_map",
@@ -603,4 +605,259 @@ fn type_letter_by_letter(controller: &dyn LanguageController, text: &str) {
             .define(path, position)
             .expect("the project has no other file");
     }
+}
+
+#[test]
+fn a_tag_decides_the_type_and_an_unknown_tag_is_refused() {
+    expect(
+        "a_tag_decides_the_type_of_a_value",
+        &[
+            r#"wrong.yaml:1:13-14 wrong-type: the value 5 is no string, write a text, in quotes when it looks like a number"#,
+            r#"wrong.yaml:2:16-17 wrong-type: the value 5 is no integer, write a number without quotes, such as 1"#,
+            r#"wrong.yaml:3:16-17 wrong-type: the value 5 is no number, write a number without quotes, such as 1.5"#,
+            r#"wrong.yaml:4:15-19 wrong-type: the value true is no boolean, write true or false without quotes"#,
+            r#"wrong.yaml:5:1-5 wrong-type: the value is no array, write a list, each entry starts with a dash"#,
+            r#"wrong.yaml:6:1-4 wrong-type: the value is no object, write keys with values"#,
+        ],
+    );
+    expect(
+        "a_verbatim_tag_means_the_same_as_its_short_form",
+        &[
+            r#"texts.yaml:2:33-34 wrong-type: the value x is no integer, write a number without quotes, such as 1"#,
+        ],
+    );
+    expect(
+        "an_unknown_tag_is_refused_everywhere",
+        &[
+            r#"texts.yaml:1:12-13 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:2:10-11 wrong-type: the value 5 is no integer, write a number without quotes, such as 1"#,
+            r#"texts.yaml:3:1-5 wrong-type: the tag !set is unknown, remove !set"#,
+            r#"texts.yaml:4:16-17 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:4:24-25 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:6:10-11 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:7:14-18 wrong-type: the tag !!binary is unknown, remove !!binary"#,
+            r#"texts.yaml:8:5-6 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:9:11-12 wrong-type: the tag !foo is unknown, remove !foo"#,
+        ],
+    );
+    expect(
+        "a_tag_that_does_not_fit_a_list_or_a_map_is_refused_in_a_free_place",
+        &[
+            r#"texts.yaml:2:3-4 wrong-type: the value is no string, write a text, in quotes when it looks like a number"#,
+            r#"texts.yaml:3:3-4 wrong-type: the value is no array, write a list, each entry starts with a dash"#,
+            r#"texts.yaml:4:3-4 wrong-type: the value is no object, write keys with values"#,
+            r#"texts.yaml:5:12-13 wrong-type: the value j is no object, write keys with values"#,
+            r#"texts.yaml:6:3-4 wrong-type: the value is not empty, remove !!null"#,
+        ],
+    );
+    expect(
+        "a_tag_that_does_not_fit_its_text_is_refused",
+        &[
+            r#"empty.yaml:1:16-18 wrong-type: the value is no boolean, write true or false without quotes"#,
+            r#"free.yaml:1:23-28 wrong-type: the value yes is no boolean, write true or false without quotes"#,
+            r#"free.yaml:1:39-40 wrong-type: the value x is no integer, write a number without quotes, such as 1"#,
+            r#"free.yaml:1:53-54 wrong-type: the value x is no number, write a number without quotes, such as 1.5"#,
+            r#"free.yaml:1:66-67 wrong-type: the value x is not empty, remove !!null"#,
+        ],
+    );
+}
+
+#[test]
+fn a_form_with_two_meanings_is_refused_everywhere() {
+    expect(
+        "an_alias_repeats_no_refused_form",
+        &[
+            "texts.yaml:1:13-14 wrong-type: the tag !foo is unknown, remove !foo",
+            "texts.yaml:1:44-45 wrong-type: the tag !foo is unknown, remove !foo",
+            r#"texts.yaml:1:57-61 wrong-type: the value 0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 or "0755""#,
+        ],
+    );
+    expect(
+        "a_key_twice_is_refused_in_a_free_place",
+        &[
+            r#"texts.yaml:3:3-4 duplicate-key: the key "a" stands twice, remove one of them"#,
+            r#"texts.yaml:4:14-15 duplicate-key: the key "c" stands twice, remove one of them"#,
+            r#"texts.yaml:4:20-23 duplicate-key: the key "c" stands twice, remove one of them"#,
+            r#"texts.yaml:5:15-16 duplicate-key: the key "e" stands twice, remove one of them"#,
+            r#"texts.yaml:6:14-15 duplicate-key: the key "f" stands twice, remove one of them"#,
+            r#"texts.yaml:7:1-6 unknown-key: the key "wrong" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+            r#"texts.yaml:7:16-17 duplicate-key: the key "i" stands twice, remove one of them"#,
+        ],
+    );
+    expect(
+        "a_merge_key_is_refused_in_a_free_place",
+        &[
+            r#"setup.yaml:3:8-10 unknown-key: the key "<<" is unknown, no reader merges keys, write the keys of the other object here"#,
+        ],
+    );
+    expect(
+        "a_list_as_a_key_is_refused_in_a_free_place",
+        &[
+            r#"setup.yaml:1:13-14 wrong-type: the value is no string, write a text, in quotes when it looks like a number"#,
+            r#"setup.yaml:1:21-22 wrong-type: the value is no string, write a text, in quotes when it looks like a number"#,
+        ],
+    );
+    expect(
+        "a_value_that_changed_its_meaning_after_yaml_1_1_is_refused",
+        &[
+            r#"booleans.yaml:1:7-10 wrong-type: the value yes is true in YAML 1.1 and a text in YAML 1.2, write true or "yes""#,
+            r#"booleans.yaml:2:12-13 wrong-type: the value y is true in YAML 1.1 and a text in YAML 1.2, write true or "y""#,
+            r#"booleans.yaml:2:15-16 wrong-type: the value Y is true in YAML 1.1 and a text in YAML 1.2, write true or "Y""#,
+            r#"booleans.yaml:2:18-21 wrong-type: the value yes is true in YAML 1.1 and a text in YAML 1.2, write true or "yes""#,
+            r#"booleans.yaml:2:23-26 wrong-type: the value Yes is true in YAML 1.1 and a text in YAML 1.2, write true or "Yes""#,
+            r#"booleans.yaml:2:28-31 wrong-type: the value YES is true in YAML 1.1 and a text in YAML 1.2, write true or "YES""#,
+            r#"booleans.yaml:2:33-35 wrong-type: the value on is true in YAML 1.1 and a text in YAML 1.2, write true or "on""#,
+            r#"booleans.yaml:2:37-39 wrong-type: the value On is true in YAML 1.1 and a text in YAML 1.2, write true or "On""#,
+            r#"booleans.yaml:2:41-43 wrong-type: the value ON is true in YAML 1.1 and a text in YAML 1.2, write true or "ON""#,
+            r#"booleans.yaml:2:45-46 wrong-type: the value n is false in YAML 1.1 and a text in YAML 1.2, write false or "n""#,
+            r#"booleans.yaml:2:48-49 wrong-type: the value N is false in YAML 1.1 and a text in YAML 1.2, write false or "N""#,
+            r#"booleans.yaml:2:51-53 wrong-type: the value no is false in YAML 1.1 and a text in YAML 1.2, write false or "no""#,
+            r#"booleans.yaml:2:55-57 wrong-type: the value No is false in YAML 1.1 and a text in YAML 1.2, write false or "No""#,
+            r#"booleans.yaml:2:59-61 wrong-type: the value NO is false in YAML 1.1 and a text in YAML 1.2, write false or "NO""#,
+            r#"booleans.yaml:2:63-66 wrong-type: the value off is false in YAML 1.1 and a text in YAML 1.2, write false or "off""#,
+            r#"booleans.yaml:2:68-71 wrong-type: the value Off is false in YAML 1.1 and a text in YAML 1.2, write false or "Off""#,
+            r#"booleans.yaml:2:73-76 wrong-type: the value OFF is false in YAML 1.1 and a text in YAML 1.2, write false or "OFF""#,
+            r#"numbers.yaml:1:8-12 wrong-type: the value 0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 or "0755""#,
+            r#"numbers.yaml:2:12-16 wrong-type: the value 0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 or "0755""#,
+            r#"numbers.yaml:2:18-22 wrong-type: the value -017 is -15 in YAML 1.1 and -17 in YAML 1.2, write -15 or "-017""#,
+            r#"numbers.yaml:2:24-29 wrong-type: the value +0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 or "+0755""#,
+            r#"numbers.yaml:2:31-36 wrong-type: the value 1_000 is 1000 in YAML 1.1 and a text in YAML 1.2, write 1000 or "1_000""#,
+            r#"numbers.yaml:2:38-43 wrong-type: the value 1_0.5 is 10.5 in YAML 1.1 and a text in YAML 1.2, write 10.5 or "1_0.5""#,
+            r#"numbers.yaml:2:45-50 wrong-type: the value 0b101 is 5 in YAML 1.1 and a text in YAML 1.2, write 5 or "0b101""#,
+            r#"numbers.yaml:2:52-57 wrong-type: the value -0b11 is -3 in YAML 1.1 and a text in YAML 1.2, write -3 or "-0b11""#,
+            r#"numbers.yaml:2:59-64 wrong-type: the value 0x1_F is 31 in YAML 1.1 and a text in YAML 1.2, write 31 or "0x1_F""#,
+            r#"numbers.yaml:2:66-70 wrong-type: the value 0X1F is 31 in YAML 1.1 and a text in YAML 1.2, write 31 or "0X1F""#,
+            r#"numbers.yaml:2:72-77 wrong-type: the value -0x1F is -31 in YAML 1.1 and a text in YAML 1.2, write -31 or "-0x1F""#,
+            r#"numbers.yaml:2:79-81 wrong-type: the value 1_ is 1 in YAML 1.1 and a text in YAML 1.2, write 1 or "1_""#,
+            r#"numbers.yaml:2:83-86 wrong-type: the value 0_7 is 7 in YAML 1.1 and a text in YAML 1.2, write 7 or "0_7""#,
+        ],
+    );
+    expect(
+        "a_boolean_in_quotes_names_the_quotes",
+        &[
+            r#"setup.yaml:1:9-15 wrong-type: the value true is no boolean, write true or false without quotes"#,
+        ],
+    );
+}
+
+#[test]
+fn lines_and_characters_follow_yaml_1_2() {
+    expect(
+        "a_line_ends_with_each_line_break_of_yaml_1_2",
+        &[
+            r#"cr.yaml:2:1-6 unknown-key: the key "wrong" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+            r#"crlf.yaml:2:1-6 unknown-key: the key "wrong" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+            r#"mixed.yaml:5:1-6 unknown-key: the key "wrong" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+        ],
+    );
+    expect(
+        "a_character_that_ended_a_line_only_in_yaml_1_1_is_refused",
+        &[
+            r#"comment.yaml:2:4-5 syntax: the character U+2028 ends a line in YAML 1.1 and not in YAML 1.2, remove it or write "\u2028" in double quotes"#,
+            r#"first.yaml:1:8-9 syntax: the character U+2028 ends a line in YAML 1.1 and not in YAML 1.2, remove it or write "\u2028" in double quotes"#,
+            r#"plain.yaml:1:8-9 syntax: the character U+2029 ends a line in YAML 1.1 and not in YAML 1.2, remove it or write "\u2029" in double quotes"#,
+            r#"quoted.yaml:1:9-10 syntax: the character U+0085 ends a line in YAML 1.1 and not in YAML 1.2, remove it or write "\u0085" in double quotes"#,
+            r#"written.yaml:2:1-6 unknown-key: the key "wrong" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+        ],
+    );
+    expect(
+        "a_byte_order_mark_is_no_column",
+        &[
+            r#"texts.yaml:1:1-6 unknown-key: the key "wrong" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+            r#"texts.yaml:2:8-9 wrong-type: the value a is no integer, write a number without quotes, such as 1"#,
+        ],
+    );
+    expect(
+        "a_message_shows_only_a_value_in_one_line",
+        &[
+            r#"empty.yaml:1:7-9 pattern: the value does not match the pattern ^[a-z]+/[a-z]+$, write a text that matches the pattern"#,
+            r#"escaped.yaml:1:9-15 wrong-type: the value is no boolean, write true or false without quotes"#,
+            r#"escaped.yaml:2:7-13 pattern: the value does not match the pattern ^[a-z]+/[a-z]+$, write a text that matches the pattern"#,
+            r#"escaped.yaml:3:8-14 wrong-type: the value is no integer, write a number without quotes, such as 1"#,
+            r#"folded.yaml:1:1-7 wrong-type: the value is no boolean, write true or false without quotes"#,
+            r#"folded.yaml:3:1-5 pattern: the value does not match the pattern ^[a-z]+/[a-z]+$, write a text that matches the pattern"#,
+            r#"folded.yaml:5:8-10 wrong-type: the value is no integer, write a number without quotes, such as 1"#,
+        ],
+    );
+    expect(
+        "a_text_after_the_end_of_a_document_needs_three_dashes",
+        &[
+            r#"right.yaml:4:1-6 unknown-key: the key "wrong" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+            r#"wrong.yaml:3:1-2 syntax: write --- before the text of the next document"#,
+        ],
+    );
+    expect(
+        "a_key_without_any_text_is_refused",
+        &[
+            r#"block.yaml:2:1-2 syntax: the key has no text, write a key before the colon"#,
+            r#"flow.yaml:1:8-9 syntax: the key has no text, write a key before the colon"#,
+            r#"null.yaml:1:1-2 unknown-key: the key "~" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+            r#"quoted.yaml:1:1-3 unknown-key: the key "" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+        ],
+    );
+}
+
+#[test]
+fn numbers_compare_without_rounding() {
+    expect(
+        "a_bound_is_compared_and_shown_without_rounding",
+        &[
+            r#"hexlarge.yaml:1:8-26 bounds: the value 0x8000000000000000 is too large, the largest value is 9223372036854775807, write 9223372036854775807 or less"#,
+            r#"large.yaml:1:8-27 bounds: the value 9223372036854775808 is too large, the largest value is 9223372036854775807, write 9223372036854775807 or less"#,
+            r#"large.yaml:2:10-101 bounds: the value 1.50000000000000000000000000000000000000000000000000000000000000000000000000000000000000001 is too large, the largest value is 1.5, write 1.5 or less"#,
+            r#"large.yaml:3:7-38 bounds: the value 1000000000000000000000000000001 is too large, the largest value is 1000000000000000000000000000000, write 1000000000000000000000000000000 or less"#,
+            r#"large.yaml:4:7-9 bounds: the value -0 is too small, write more than 0"#,
+            r#"small.yaml:1:8-10 bounds: the value -3 is too small, the smallest value is -2, write -2 or more"#,
+            r#"small.yaml:2:10-32 bounds: the value -1.5000000000000000001 is too small, the smallest value is -1.5, write -1.5 or more"#,
+            r#"small.yaml:3:7-14 bounds: the value -1.1e50 is too small, the smallest value is -1e50, write -1e50 or more"#,
+            r#"small.yaml:4:7-10 bounds: the value 0e9 is too small, write more than 0"#,
+        ],
+    );
+    expect(
+        "a_number_without_an_end_breaks_a_bound",
+        &[
+            r#"exponent.yaml:1:10-18 bounds: the value 1e999999 is too large, the largest value is 1.5, write 1.5 or less"#,
+            r#"exponent.yaml:2:7-30 bounds: the value -1e99999999999999999999 is too small, the smallest value is -1e50, write -1e50 or more"#,
+            r#"large.yaml:1:10-14 bounds: the value .inf is too large, the largest value is 1.5, write 1.5 or less"#,
+            r#"large.yaml:2:7-12 bounds: the value +.INF is too large, the largest value is 1000000000000000000000000000000, write 1000000000000000000000000000000 or less"#,
+            r#"small.yaml:1:10-15 bounds: the value -.inf is too small, the smallest value is -1.5, write -1.5 or more"#,
+            r#"small.yaml:2:7-12 bounds: the value -.Inf is too small, the smallest value is -1e50, write -1e50 or more"#,
+        ],
+    );
+    expect(
+        "an_allowed_number_has_many_forms",
+        &[
+            r#"f.yaml:1:8-9 unknown-value: the value "3" is unknown, the values are 1, 2.5, 3, true, write 3"#,
+            r#"g.yaml:1:8-11 unknown-value: the value "1" is unknown, the values are 1, 2.5, 3, true, write 1"#,
+            r#"h.yaml:1:8-14 unknown-value: the value "true" is unknown, the values are 1, 2.5, 3, true, write true"#,
+        ],
+    );
+    expect(
+        "a_document_reads_tags_and_exact_bounds",
+        &[
+            r#"a.yaml:1:4-24 bounds: the value 18446744073709551616 is too large, the largest value is 18446744073709551615, write 18446744073709551615 or less"#,
+            r#"a.yaml:2:4-8 bounds: the value 0.12 is too large, the largest value is 0.11, write 0.11 or less"#,
+            r#"a.yaml:3:4-5 bounds: the value 1 is too small, the smallest value is .inf, write .inf or more"#,
+        ],
+    );
+}
+
+#[test]
+fn every_part_of_all_of_counts() {
+    expect(
+        "a_value_fits_every_part_of_all_of",
+        &[
+            r#"first.yaml:1:7-9 bounds: the text has 2 characters, write at least 3 characters"#,
+            r#"first.yaml:1:7-9 pattern: the value "xb" does not match the pattern ^a, write a text that matches the pattern"#,
+            r#"first.yaml:2:9-10 bounds: the value 4 is too small, the smallest value is 5, write 5 or more"#,
+            r#"first.yaml:3:9-10 unknown-value: the value "r" is unknown, the values are s, t"#,
+            r#"first.yaml:4:1-5 bounds: the list has 1 entry, write at least 2 entries"#,
+            r#"second.yaml:1:7-12 bounds: the text has 5 characters, write at most 4 characters"#,
+            r#"second.yaml:1:7-12 pattern: the value "axxxx" does not match the pattern b$, write a text that matches the pattern"#,
+            r#"second.yaml:2:9-11 bounds: the value 10 is too large, the largest value is 7, write 7 or less"#,
+            r#"second.yaml:2:9-11 bounds: the value 10 is too large, the largest value is 9, write 9 or less"#,
+            r#"second.yaml:3:9-10 unknown-value: the value "t" is unknown, the values are r, s"#,
+            r#"second.yaml:4:1-5 bounds: the list has 4 entries, write at most 3 entries"#,
+        ],
+    );
 }

@@ -26,13 +26,13 @@ use thiserror::Error;
 
 use crate::controller::{LanguageController, LanguageError};
 use crate::driver::controller_calls::{Action, ControllerCalls};
-use crate::driver::lines::Lines;
-use crate::driver::position::Encoding;
+use crate::driver::position::{Encoding, Ranges};
 use crate::driver::transport::{self, ReadError, Threads};
 use crate::driver::uri::{path_of, uri_of};
 use crate::types::document::{Document, Finding, Offer, Place, Position, Severity, Target};
 use crate::util::carry::Carry;
 use crate::util::error_chain::error_chain;
+use crate::util::lines::Lines;
 
 const DELAY_OF_REPORT: Duration = Duration::from_millis(50);
 
@@ -149,7 +149,10 @@ impl LspDriver {
             _ => false,
         };
         if is_reader_done {
-            joined(reader).map_err(ServeError::Reading)?;
+            joined(reader).map_err(|error| match error {
+                ReadError::Answer(error) => ServeError::Writing(error),
+                error => ServeError::Reading(error),
+            })?;
             return Err(ServeError::ClientGone);
         }
         served
@@ -711,9 +714,10 @@ impl Session<'_> {
         lines: &Lines,
         findings: &[Finding],
     ) -> Result<(), ServeError> {
+        let mut ranges = Ranges::new(self.encoding, lines);
         let item = |finding: &Finding| {
             json!({
-                "range": self.encoding.range(lines, finding.place),
+                "range": ranges.range(finding.place),
                 "severity": match finding.severity {
                     Severity::Error => 1,
                     Severity::Warning => 2,

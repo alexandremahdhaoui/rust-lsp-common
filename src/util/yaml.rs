@@ -14,10 +14,13 @@
 
 use std::collections::HashMap;
 
-use granit_parser::{Event, Parser, ScalarStyle, Span};
+use granit_parser::{Event, Parser, ScalarStyle, Span, Tag};
 
 use crate::types::document::Place;
-use crate::types::node::{Body, Node};
+use crate::types::node::{plain_kind, Body, Node, PlainKind, Refusal};
+use crate::types::schema::Kind;
+use crate::util::lines::Lines;
+use crate::util::{forms, wording};
 
 const DEEPEST_NODE: usize = 128;
 const MOST_COPIED_NODES: usize = 100_000;
@@ -50,23 +53,25 @@ struct Tree {
 
 pub fn parse(text: &str) -> Parsed {
     let mut tree = Tree::default();
-    let error = tree.fill(text).err();
+    let broken = tree.fill(text).err();
     while !tree.open.is_empty() {
         tree.close();
     }
+    let error = old_line_break(text).or(broken);
     let mut documents: Vec<Node> = tree
         .documents
         .into_iter()
         .filter(|node| !node.is_null())
         .collect();
     if documents.is_empty() {
-        documents.push(Node::empty_map());
+        documents.push(Node::of(Body::Map(Vec::new())));
     }
     Parsed { documents, error }
 }
 
 impl Tree {
     fn fill(&mut self, text: &str) -> Result<(), SyntaxError> {
+        let mut is_first = true;
         for step in Parser::new_from_str(text) {
             let (event, span) = step.map_err(|error| {
                 let marker = error.marker();
@@ -75,22 +80,36 @@ impl Tree {
             let refused =
                 |message: String| syntax_error(span.start.line(), span.start.col(), message);
             match event {
-                Event::MappingStart { anchor_id, .. } => {
-                    self.start(Body::Map(Vec::new()), anchor_id)
-                        .map_err(refused)?;
+                Event::DocumentStart { explicit, .. } => {
+                    if !explicit && !is_first {
+                        let message = "write --- before the text of the next document";
+                        return Err(refused(message.to_string()));
+                    }
+                    is_first = false;
                 }
-                Event::SequenceStart { anchor_id, .. } => {
-                    self.start(Body::List(Vec::new()), anchor_id)
-                        .map_err(refused)?;
+                Event::MappingStart { anchor_id, tag, .. } => {
+                    let node = tagged(Node::of(Body::Map(Vec::new())), tag.as_deref());
+                    self.start(node, anchor_id).map_err(refused)?;
+                }
+                Event::SequenceStart { anchor_id, tag, .. } => {
+                    let node = tagged(Node::of(Body::List(Vec::new())), tag.as_deref());
+                    self.start(node, anchor_id).map_err(refused)?;
                 }
                 Event::MappingEnd { .. } | Event::SequenceEnd { .. } => self.close(),
                 Event::Scalar {
                     value,
                     style,
                     anchor_id,
+                    tag,
                     ..
                 } => {
-                    self.add(scalar(value.into_owned(), &style, &span), anchor_id);
+                    let node = scalar(value.into_owned(), &style, &span);
+                    let is_empty = matches!(&node.body, Body::Plain(text, _) if text.is_empty());
+                    if is_empty && tag.is_none() && self.expects_key() {
+                        let message = "the key has no text, write a key before the colon";
+                        return Err(refused(message.to_string()));
+                    }
+                    self.add(tagged(node, tag.as_deref()), anchor_id);
                 }
                 Event::Alias { anchor_id, .. } => self.copy(anchor_id).map_err(refused)?,
                 _ => {}
@@ -99,14 +118,20 @@ impl Tree {
         Ok(())
     }
 
-    fn start(&mut self, body: Body, anchor: usize) -> Result<(), String> {
+    fn expects_key(&self) -> bool {
+        let is_map_without_key =
+            |open: &Open| matches!(open.node.body, Body::Map(_)) && open.key.is_none();
+        self.open.last().is_some_and(is_map_without_key)
+    }
+
+    fn start(&mut self, node: Node, anchor: usize) -> Result<(), String> {
         if self.open.len() == DEEPEST_NODE {
             return Err(format!(
                 "the value stands deeper than {DEEPEST_NODE} levels"
             ));
         }
         self.open.push(Open {
-            node: Node { place: None, body },
+            node,
             key: None,
             anchor,
         });
@@ -118,13 +143,7 @@ impl Tree {
             return;
         };
         if let (Some(key), Body::Map(entries)) = (done.key.take(), &mut done.node.body) {
-            entries.push((
-                key,
-                Node {
-                    place: None,
-                    body: Body::Plain(String::new()),
-                },
-            ));
+            entries.push((key, Node::of(Body::Plain(String::new(), PlainKind::Null))));
         }
         self.add(done.node, done.anchor);
     }
@@ -145,10 +164,11 @@ impl Tree {
     }
 
     fn copy(&mut self, anchor: usize) -> Result<(), String> {
-        let Some(node) = self.anchors.get(&anchor).cloned() else {
+        let Some(mut node) = self.anchors.get(&anchor).cloned() else {
             return Err("the alias stands inside the value that it names".to_string());
         };
         self.copied += size(&node);
+        node.refusal = None;
         if self.copied > MOST_COPIED_NODES {
             return Err(format!(
                 "the aliases of the file copy more than {MOST_COPIED_NODES} values"
@@ -166,7 +186,7 @@ fn size(node: &Node) -> usize {
             .map(|(key, value)| size(key) + size(value))
             .sum(),
         Body::List(items) => items.iter().map(size).sum(),
-        Body::Quoted(_) | Body::Plain(_) => 0,
+        Body::Quoted(_) | Body::Plain(..) => 0,
     };
     below + 1
 }
@@ -183,12 +203,95 @@ fn scalar(value: String, style: &ScalarStyle, span: &Span) -> Node {
         column: start.col() + 1,
         end_column: end.col() + 1,
     });
-    let body = if matches!(style, ScalarStyle::Plain { .. }) {
-        Body::Plain(value)
-    } else {
-        Body::Quoted(value)
+    let body = match style {
+        ScalarStyle::Plain { implicit: true, .. } => Body::Plain(String::new(), PlainKind::Null),
+        ScalarStyle::Plain { .. } => {
+            let kind = plain_kind(&value);
+            Body::Plain(value, kind)
+        }
+        _ => Body::Quoted(value),
     };
-    Node { place, body }
+    Node {
+        place,
+        ..Node::of(body)
+    }
+}
+
+fn tagged(mut node: Node, tag: Option<&Tag>) -> Node {
+    let Some(tag) = tag else {
+        node.refusal = match &node.body {
+            Body::Plain(text, _) => forms::meaning_in_yaml_1_1(text),
+            _ => None,
+        }
+        .map(|message| Refusal {
+            message,
+            is_about_tag: false,
+        });
+        return node;
+    };
+    let written = node.text().map(str::to_string);
+    let fitting = written.clone().and_then(|text| {
+        let kind = plain_kind(&text);
+        match (tag.core_suffix()?, kind) {
+            ("str", _) => Some(Body::Quoted(text)),
+            ("null", PlainKind::Null)
+            | ("bool", PlainKind::Boolean)
+            | ("int", PlainKind::Integer) => Some(Body::Plain(text, kind)),
+            ("float", PlainKind::Integer | PlainKind::Number) => {
+                Some(Body::Plain(text, PlainKind::Number))
+            }
+            _ => None,
+        }
+    });
+    if let Some(body) = fitting {
+        node.body = body;
+        return node;
+    }
+    let expected = match tag.core_suffix() {
+        Some("map") if matches!(node.body, Body::Map(_)) => return node,
+        Some("seq") if matches!(node.body, Body::List(_)) => return node,
+        Some("map") => Some(Kind::Object),
+        Some("seq") => Some(Kind::Array),
+        Some("str") => Some(Kind::String),
+        Some("bool") => Some(Kind::Boolean),
+        Some("int") => Some(Kind::Integer),
+        Some("float") => Some(Kind::Number),
+        _ => None,
+    };
+    let message = match (expected, tag.core_suffix()) {
+        (Some(kind), _) => wording::wrong_type(node.text_in_one_line(), kind),
+        (None, Some(_)) => {
+            let value = wording::value(node.text_in_one_line());
+            format!("{value} is not empty, remove !!null")
+        }
+        (None, None) => {
+            let tag = match tag.suffix_in_namespace("tag:yaml.org,2002:") {
+                Some(name) => format!("!!{name}"),
+                None => format!("{}{}", tag.handle(), tag.suffix()),
+            };
+            format!("the tag {tag} is unknown, remove {tag}")
+        }
+    };
+    node.refusal = Some(Refusal {
+        message,
+        is_about_tag: true,
+    });
+    if let Some(text) = written {
+        node.body = Body::Quoted(text);
+    }
+    node
+}
+
+fn old_line_break(text: &str) -> Option<SyntaxError> {
+    let is_old = |letter: char| matches!(letter, '\u{85}' | '\u{2028}' | '\u{2029}');
+    let at = text.find(is_old)?;
+    let lines = Lines::of(&text[..at]);
+    let before = lines.line(lines.count()).trim_start_matches('\u{feff}');
+    let code = format!("{:04X}", u32::from(text[at..].chars().next()?));
+    let message = format!(
+        "the character U+{code} ends a line in YAML 1.1 and not in YAML 1.2, remove it or write \"\\u{code}\" in double quotes"
+    );
+    Some(syntax_error(lines.count(), before.chars().count(), message))
 }
 
 fn syntax_error(line: usize, column: usize, message: String) -> SyntaxError {

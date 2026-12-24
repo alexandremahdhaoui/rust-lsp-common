@@ -14,6 +14,7 @@
 
 use crate::controller::reader::CURSOR;
 use crate::types::document::{Place, Position};
+use crate::util::lines::Lines;
 
 pub struct Candidates {
     pub texts: Vec<String>,
@@ -22,17 +23,8 @@ pub struct Candidates {
 }
 
 pub fn candidates(text: &str, position: Position) -> Candidates {
-    let line_start = text
-        .split('\n')
-        .take(position.line - 1)
-        .map(|line| line.len() + 1)
-        .sum::<usize>()
-        .min(text.len());
-    let line = text[line_start..]
-        .split('\n')
-        .next()
-        .unwrap_or_default()
-        .trim_end_matches('\r');
+    let lines = Lines::of(text);
+    let (line_start, line) = (lines.start(position.line), lines.line(position.line));
     let letters: Vec<(usize, char)> = line.char_indices().collect();
     let cursor = (position.column - 1).min(letters.len());
     let is_word = |index: usize| {

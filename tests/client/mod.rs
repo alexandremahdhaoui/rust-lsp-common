@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -73,6 +74,7 @@ pub struct Client {
     server: Child,
     input: Option<ChildStdin>,
     output: Receiver<Value>,
+    reading: Option<JoinHandle<()>>,
     unread: Vec<Value>,
     requests: i64,
 }
@@ -92,7 +94,7 @@ impl Client {
             .expect("starting the example menu");
         let mut reader = BufReader::new(server.stdout.take().expect("the output of the server"));
         let (sender, output) = channel();
-        std::thread::spawn(move || {
+        let reading = std::thread::spawn(move || {
             while let Some(message) = read(&mut reader) {
                 if sender.send(message).is_err() {
                     return;
@@ -105,6 +107,7 @@ impl Client {
             server,
             input,
             output,
+            reading: Some(reading),
             unread: Vec::new(),
             requests: 0,
         };
@@ -257,6 +260,22 @@ impl Client {
             .read_to_string(&mut words)
             .expect("reading the errors of the server");
         words
+    }
+
+    pub fn close_output(&mut self) {
+        self.output = channel().1;
+        self.send_request("the last answer that the client reads", Value::Null);
+        let reading = self.reading.take().expect("the client reads the output");
+        reading.join().expect("closing the output of the server");
+    }
+
+    pub fn repeat_until_the_server_ends(&mut self, text: &str) {
+        let end = Instant::now() + PATIENCE;
+        let mut input = self.input.take().expect("the server listens");
+        while Instant::now() < end && matches!(self.server.try_wait(), Ok(None)) {
+            let _ = write!(input, "Content-Length: {}\r\n\r\n{text}", text.len());
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     pub fn hang_up(&mut self) {

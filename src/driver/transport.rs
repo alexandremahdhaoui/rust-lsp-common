@@ -15,12 +15,13 @@
 use std::io::{self, BufRead, Read, Write};
 use std::thread::JoinHandle;
 
-use lsp_server::{Connection, ErrorCode, Message};
+use lsp_server::{Connection, ErrorCode, Message, RequestId};
 use serde_json::{json, Value};
 use thiserror::Error;
 
 const LONGEST_HEADER: u64 = 8 * 1024;
 const LONGEST_MESSAGE: u64 = 64 * 1024 * 1024;
+const MOST_VALUES: usize = 1_000_000;
 
 #[derive(Debug, Error)]
 pub enum ReadError {
@@ -34,6 +35,8 @@ pub enum ReadError {
     EndInside,
     #[error("reading the input")]
     Input(#[from] io::Error),
+    #[error("answering a broken message")]
+    Answer(#[source] io::Error),
 }
 
 pub struct Threads {
@@ -55,7 +58,7 @@ pub fn stdio() -> (Connection, Threads) {
                         break;
                     }
                 }
-                Err(refusal) => write_body(&refusal.to_string())?,
+                Err(refusal) => write_body(&refusal.to_string()).map_err(ReadError::Answer)?,
             }
         }
         Ok(())
@@ -115,6 +118,10 @@ fn read_body(input: &mut impl BufRead) -> Result<Option<Vec<u8>>, ReadError> {
 
 fn message_of(body: &[u8]) -> Result<Message, Value> {
     let refusal = |id: Value, code: ErrorCode, message: String| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code as i32, "message": message } });
+    if separators(body) > MOST_VALUES {
+        let message = format!("the message has more than {MOST_VALUES} values");
+        return Err(refusal(Value::Null, ErrorCode::InvalidRequest, message));
+    }
     let value: Value = serde_json::from_slice(body).map_err(|error| {
         let message = format!("the message is no JSON: {error}");
         refusal(Value::Null, ErrorCode::ParseError, message)
@@ -123,10 +130,36 @@ fn message_of(body: &[u8]) -> Result<Message, Value> {
         id @ (Value::Number(_) | Value::String(_)) => id.clone(),
         _ => Value::Null,
     };
+    let written_id = &value["id"];
+    let is_id = |id: &Value| serde_json::from_value::<RequestId>(id.clone()).is_ok();
+    if !written_id.is_null() && !is_id(written_id) {
+        let message = format!(
+            "the id {written_id} is no text and no whole number from {} to {}",
+            i32::MIN,
+            i32::MAX
+        );
+        return Err(refusal(id, ErrorCode::InvalidRequest, message));
+    }
     serde_json::from_value(value).map_err(|_| {
         let message = "the message is no request, no response and no notification";
         refusal(id, ErrorCode::InvalidRequest, message.to_string())
     })
+}
+
+fn separators(body: &[u8]) -> usize {
+    let mut is_text = false;
+    let mut is_escaped = false;
+    let mut count = 0;
+    for byte in body {
+        match byte {
+            _ if is_escaped => is_escaped = false,
+            b'\\' if is_text => is_escaped = true,
+            b'"' => is_text = !is_text,
+            b',' | b':' if !is_text => count += 1,
+            _ => {}
+        }
+    }
+    count
 }
 
 fn write_body(body: &str) -> io::Result<()> {
@@ -148,6 +181,11 @@ mod tests {
         let mut input = io::repeat(b'a').take(1 << 20);
         let error = read_body(&mut io::BufReader::new(&mut input)).expect_err("no end of line");
         assert!(matches!(error, ReadError::Header(start) if start.len() == 80));
+    }
+
+    #[test]
+    fn a_separator_inside_a_text_does_not_count() {
+        assert_eq!(separators(br#"{"a\",:": "b,\\", "c": [1, 2]}"#), 4);
     }
 
     #[test]

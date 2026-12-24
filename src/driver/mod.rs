@@ -13,7 +13,6 @@
 // limitations under the License.
 
 mod controller_calls;
-mod lines;
 mod lsp_driver;
 mod position;
 mod transport;

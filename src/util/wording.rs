@@ -14,6 +14,9 @@
 
 use crate::types::schema::Kind;
 
+pub const MERGE_KEY: &str =
+    r#"the key "<<" is unknown, no reader merges keys, write the keys of the other object here"#;
+
 pub fn unknown<'a>(what: &str, word: &str, allowed: impl IntoIterator<Item = &'a str>) -> String {
     let allowed: Vec<&str> = allowed.into_iter().collect();
     let length = word.chars().count();
@@ -47,15 +50,23 @@ pub fn nothing_defined(what: &str, word: &str) -> String {
     )
 }
 
+pub fn duplicate_key(name: &str) -> String {
+    format!("the key {} stands twice, remove one of them", quoted(name))
+}
+
 pub fn missing_key(name: &str) -> String {
     format!("the key {} is missing, add {name}", quoted(name))
 }
 
+pub fn value(written: Option<&str>) -> String {
+    written.map_or("the value".to_string(), |text| format!("the value {text}"))
+}
+
 pub fn wrong_type(written: Option<&str>, kind: Kind) -> String {
-    let value = written.map_or("the value".to_string(), |text| format!("the value {text}"));
+    let value = value(written);
     let form = match kind {
         Kind::Array => "a list, each entry starts with a dash",
-        Kind::Boolean => "true or false",
+        Kind::Boolean => "true or false without quotes",
         Kind::Integer => "a number without quotes, such as 1",
         Kind::Number => "a number without quotes, such as 1.5",
         Kind::Object => "keys with values",

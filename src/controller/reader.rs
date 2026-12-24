@@ -16,7 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::port::Documents;
 use crate::types::document::{Finding, Name, Place, Target};
-use crate::types::node::{number_of, plain_kind, Body, Node, PlainKind};
+use crate::types::node::{Body, Node, PlainKind};
+use crate::types::number::Number;
 use crate::types::schema::{Kind, OpenApi, Schema};
 use crate::util::wording;
 
@@ -45,14 +46,23 @@ pub fn read(
         owners: Vec::new(),
         reading: Reading::default(),
     };
-    for node in nodes {
-        let spot = Spot {
-            node,
-            key: None,
-            above: Place::START,
-            parent: None,
-        };
-        reader.value(&spot, expanded(schema, api), 0, api);
+    let spots = nodes.iter().map(|node| Spot {
+        node,
+        key: None,
+        above: Place::START,
+        parent: None,
+    });
+    let spots: Vec<Spot> = spots.collect();
+    for spot in &spots {
+        reader.value(spot, expanded(schema, api), 0, api);
+    }
+    let findings = &reader.reading.findings;
+    let mut marked = findings
+        .iter()
+        .map(|finding| start(finding.place))
+        .collect();
+    for spot in &spots {
+        reader.forms(spot, &mut marked);
     }
     reader.reading.tidy();
     reader.reading
@@ -73,6 +83,8 @@ impl Reading {
         self.offered_set = other.offered_set.or(self.offered_set.take());
     }
 }
+
+type Marked = BTreeSet<(usize, usize)>;
 
 struct Reader<'a> {
     documents: &'a dyn Documents,
@@ -95,10 +107,6 @@ impl Spot<'_> {
             .or(self.key)
             .or_else(|| self.node.first_place())
             .unwrap_or(self.above)
-    }
-
-    fn written(&self) -> Option<&str> {
-        self.node.place.and_then(|_| self.node.text())
     }
 
     fn below<'n>(&self, node: &'n Node, key: Option<Place>, parent: Option<&'n Node>) -> Spot<'n> {
@@ -136,12 +144,12 @@ fn fits(node: &Node, kind: Kind) -> bool {
         (Body::Map(_), kind) => kind == Kind::Object,
         (Body::List(_), kind) => kind == Kind::Array,
         (Body::Quoted(_), kind) => kind == Kind::String,
-        (Body::Plain(text), Kind::Boolean | Kind::Integer | Kind::Number | Kind::String)
+        (Body::Plain(text, _), Kind::Boolean | Kind::Integer | Kind::Number | Kind::String)
             if text == CURSOR =>
         {
             true
         }
-        (Body::Plain(text), kind) => match plain_kind(text) {
+        (Body::Plain(_, plain), kind) => match plain {
             PlainKind::Null => false,
             PlainKind::Boolean => kind == Kind::Boolean,
             PlainKind::Integer => matches!(kind, Kind::Integer | Kind::Number),
@@ -151,11 +159,52 @@ fn fits(node: &Node, kind: Kind) -> bool {
     }
 }
 
+fn start(place: Place) -> (usize, usize) {
+    (place.line, place.column)
+}
+
 impl Reader<'_> {
     fn add(&mut self, place: Place, rule: &str, message: String) {
         self.reading
             .findings
             .push(Finding::error(self.path, place, rule, message));
+    }
+
+    fn add_form(&mut self, marked: &mut Marked, place: Place, rule: &str, message: String) {
+        if marked.insert(start(place)) {
+            self.add(place, rule, message);
+        }
+    }
+
+    fn forms(&mut self, spot: &Spot, marked: &mut Marked) {
+        if let Some(refusal) = &spot.node.refusal {
+            self.add_form(marked, spot.place(), "wrong-type", refusal.message.clone());
+        }
+        for item in spot.node.items() {
+            self.forms(&spot.below(item, None, None), marked);
+        }
+        let mut seen = BTreeSet::new();
+        for (key, value) in spot.node.entries() {
+            let place = key.first_place().unwrap_or(spot.above);
+            let tag = key.refusal.as_ref().filter(|refusal| refusal.is_about_tag);
+            if let Some(refusal) = tag {
+                self.add_form(marked, place, "wrong-type", refusal.message.clone());
+            }
+            let Some(word) = key.text() else {
+                let message = wording::wrong_type(None, Kind::String);
+                self.add_form(marked, place, "wrong-type", message);
+                continue;
+            };
+            if !seen.insert(word) {
+                self.add_form(marked, place, "duplicate-key", wording::duplicate_key(word));
+            }
+            if word == "<<" && matches!(key.body, Body::Plain(..)) {
+                let message = wording::MERGE_KEY.to_string();
+                self.add_form(marked, place, "unknown-key", message);
+                continue;
+            }
+            self.forms(&spot.below(value, Some(place), None), marked);
+        }
     }
 
     fn value<'d>(
@@ -242,7 +291,7 @@ impl Reader<'_> {
             self.add(
                 spot.place(),
                 "wrong-type",
-                wording::wrong_type(spot.written(), Kind::Object),
+                wording::wrong_type(spot.node.text_in_one_line(), Kind::Object),
             );
             return None;
         }
@@ -271,7 +320,7 @@ impl Reader<'_> {
             self.add(
                 below.place(),
                 "wrong-type",
-                wording::wrong_type(below.written(), Kind::String),
+                wording::wrong_type(below.node.text_in_one_line(), Kind::String),
             );
             return None;
         }
@@ -314,7 +363,7 @@ impl Reader<'_> {
             self.add(
                 spot.place(),
                 "wrong-type",
-                wording::wrong_type(spot.written(), kind),
+                wording::wrong_type(spot.node.text_in_one_line(), kind),
             );
         }
         if !wrong.is_empty() {
@@ -323,7 +372,7 @@ impl Reader<'_> {
         match &spot.node.body {
             Body::Map(entries) => self.map(spot, entries, parts, api),
             Body::List(items) => self.list(spot, items, parts, api),
-            Body::Quoted(text) | Body::Plain(text) => self.scalar(spot, text, parts),
+            Body::Quoted(text) | Body::Plain(text, _) => self.scalar(spot, text, parts),
         }
     }
 
@@ -353,11 +402,7 @@ impl Reader<'_> {
                 continue;
             };
             if !seen.insert(word) {
-                let message = format!(
-                    "the key {} stands twice, remove one of them",
-                    wording::quoted(word)
-                );
-                self.add(key_place, "duplicate-key", message);
+                self.add(key_place, "duplicate-key", wording::duplicate_key(word));
             }
             if word == CURSOR {
                 self.offer_keys(spot.node, parts, api);
@@ -457,8 +502,9 @@ impl Reader<'_> {
             if text == CURSOR {
                 self.offer_values(part);
             }
-            if !part.allowed.is_empty() && !part.allowed.iter().any(|word| word == text) {
-                let allowed = part.allowed.iter().map(String::as_str);
+            let is_allowed = |entry: &Node| entry.is_same_scalar(spot.node);
+            if !part.allowed.is_empty() && !part.allowed.iter().any(is_allowed) {
+                let allowed = part.allowed.iter().filter_map(Node::text);
                 self.add(
                     spot.place(),
                     "unknown-value",
@@ -506,9 +552,8 @@ impl Reader<'_> {
             .as_ref()
             .filter(|pattern| !pattern.regex.is_match(text))
         {
-            let value = spot.written().map_or("the value".to_string(), |text| {
-                format!("the value {}", wording::quoted(text))
-            });
+            let shown = spot.node.text_in_one_line().map(wording::quoted);
+            let value = wording::value(shown.as_deref());
             let message = format!(
                 "{value} does not match the pattern {}, write a text that matches the pattern",
                 pattern.written
@@ -518,28 +563,33 @@ impl Reader<'_> {
     }
 
     fn number_bounds(&mut self, spot: &Spot, text: &str, part: &Schema) {
-        let (bounds, number) = (&part.bounds, number_of(text).unwrap_or(f64::NAN));
-        if let Some(least) = bounds.minimum {
-            if bounds.excludes_minimum && number <= least {
+        let Some(number) = Number::read(text) else {
+            return;
+        };
+        let bounds = &part.bounds;
+        if let Some(minimum) = &bounds.minimum {
+            let (order, least) = (number.compare(minimum), minimum.shown());
+            if bounds.excludes_minimum && order.is_le() {
                 self.add(
                     spot.place(),
                     "bounds",
                     format!("the value {text} is too small, write more than {least}"),
                 );
-            } else if number < least {
+            } else if order.is_lt() {
                 let message =
                     format!("the value {text} is too small, the smallest value is {least}, write {least} or more");
                 self.add(spot.place(), "bounds", message);
             }
         }
-        if let Some(most) = bounds.maximum {
-            if bounds.excludes_maximum && number >= most {
+        if let Some(maximum) = &bounds.maximum {
+            let (order, most) = (number.compare(maximum), maximum.shown());
+            if bounds.excludes_maximum && order.is_ge() {
                 self.add(
                     spot.place(),
                     "bounds",
                     format!("the value {text} is too large, write less than {most}"),
                 );
-            } else if number > most {
+            } else if order.is_gt() {
                 let message =
                     format!("the value {text} is too large, the largest value is {most}, write {most} or less");
                 self.add(spot.place(), "bounds", message);
@@ -616,7 +666,7 @@ impl Reader<'_> {
     fn offer_values(&mut self, part: &Schema) {
         let words: Vec<&str> = match part.kind {
             Some(Kind::Boolean) => vec!["false", "true"],
-            _ => part.allowed.iter().map(String::as_str).collect(),
+            _ => part.allowed.iter().filter_map(Node::text).collect(),
         };
         self.reading.offers.extend(
             words

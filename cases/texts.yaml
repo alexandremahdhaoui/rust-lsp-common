@@ -1,0 +1,129 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+documents:
+  texts: |
+    openapi: 3.0.3
+    components:
+      schemas:
+        Texts:
+          type: object
+          properties:
+            text: { type: string }
+            whole: { type: integer, minimum: -2, maximum: 9223372036854775807 }
+            decimal: { type: number, minimum: -1.5, maximum: 1.5 }
+            huge: { type: number, maximum: 1e30, minimum: -1e50 }
+            open: { type: number, minimum: 0, exclusiveMinimum: true }
+            switch: { type: boolean }
+            path: { type: string, pattern: "^[a-z]+/[a-z]+$" }
+            list: { type: array, items: { type: string } }
+            map: { type: object, additionalProperties: { type: string } }
+            anything: { description: Every value }
+            level: { enum: [1, 2.5, "3", true] }
+            both: { allOf: [ { type: string, pattern: "^a", minLength: 3 }, { type: string, pattern: "b$", maxLength: 4 } ] }
+            narrow: { allOf: [ { type: integer, minimum: 5 }, { type: integer, minimum: 3, maximum: 7 }, { type: integer, maximum: 9 } ] }
+            chosen: { allOf: [ { type: string, enum: [r, s] }, { type: string, enum: [s, t] } ] }
+            pair: { allOf: [ { type: array, minItems: 2, items: { type: string } }, { type: array, maxItems: 3 } ] }
+  tagged: |
+    openapi: 3.0.3
+    components:
+      schemas:
+        Tagged:
+          type: !!str object
+          properties:
+            a: { type: integer, maximum: !!int 18446744073709551615 }
+            b: { type: number, maximum: 1.10e-1 }
+            c: { type: number, minimum: .inf }
+cases:
+  - name: a_tag_decides_the_type_of_a_value
+    files:
+      - { path: right.yaml, document: texts, schema: Texts, text: "text: !!str 5\nwhole: !!int \"5\"\ndecimal: !!float 1\nswitch: !!bool \"true\"\nlist: !!seq [!!str true]\nmap: !!map { a: !!str }\n" }
+      - { path: wrong.yaml, document: texts, schema: Texts, text: "text: !!int 5\nwhole: !!float 5\ndecimal: !!str 5\nswitch: !!str true\nlist: !!map {}\nmap: !!seq []\n" }
+  - name: a_verbatim_tag_means_the_same_as_its_short_form
+    files:
+      - { path: texts.yaml, document: texts, schema: Texts, text: "text: !<tag:yaml.org,2002:str> 5\nwhole: !<tag:yaml.org,2002:int> x\n" }
+  - name: an_unknown_tag_is_refused_everywhere
+    files:
+      - { path: texts.yaml, document: texts, schema: Texts, text: "text: !foo 5\nwhole: ! 5\nlist: !set [a]\nmap: { a: !foo b, !foo b: c }\nanything:\n  - !foo x\n  - !!binary eA==\n  - a: !foo { b: c }\n  - !foo [d]\n" }
+  - name: a_tag_that_does_not_fit_a_list_or_a_map_is_refused_in_a_free_place
+    files:
+      - { path: texts.yaml, document: texts, schema: Texts, text: "anything:\n  a: !!str { b: c }\n  d: !!seq { e: f }\n  g: !!map [h]\n  i: !!map j\n  k: !!null []\n" }
+  - name: an_alias_repeats_no_refused_form
+    files:
+      - { path: texts.yaml, document: texts, schema: Texts, text: "anything: { a: &x !foo [b], c: *x, d: &y { e: !foo { f: 0755 } }, g: *y }\n" }
+  - name: a_key_twice_is_refused_in_a_free_place
+    files:
+      - { path: texts.yaml, document: texts, schema: Texts, text: "anything:\n  a: 1\n  a: 2\n  b: { c: 1, c: 2, \"c\": 3 }\n  d: [{ e: 1, e: 2 }]\nmap: { f: g, f: h }\nwrong: { i: 1, i: 2 }\n" }
+  - name: a_line_ends_with_each_line_break_of_yaml_1_2
+    files:
+      - { path: cr.yaml, document: texts, schema: Texts, text: "text: a\rwrong: 1\r" }
+      - { path: crlf.yaml, document: texts, schema: Texts, text: "text: a\r\nwrong: 1\r\n" }
+      - { path: mixed.yaml, document: texts, schema: Texts, text: "text: a\r\n\r\n\n\rwrong: 1\n" }
+  - name: a_character_that_ended_a_line_only_in_yaml_1_1_is_refused
+    files:
+      - { path: comment.yaml, document: texts, schema: Texts, text: "text: a\n# b\u2028c\nwrong: 1\n" }
+      - { path: plain.yaml, document: texts, schema: Texts, text: "text: a\u2029b\n" }
+      - { path: quoted.yaml, document: texts, schema: Texts, text: "text: \"a\u0085b\"\n" }
+      - { path: first.yaml, document: texts, schema: Texts, text: "\uFEFFtext: a\u2028" }
+      - { path: written.yaml, document: texts, schema: Texts, text: "text: \"a\\u2028\\u2029\\Nb\"\nwrong: 1\n" }
+  - name: a_byte_order_mark_is_no_column
+    files:
+      - { path: texts.yaml, document: texts, schema: Texts, text: "\uFEFFwrong: 1\nwhole: a\n" }
+  - name: a_message_shows_only_a_value_in_one_line
+    files:
+      - { path: folded.yaml, document: texts, schema: Texts, text: "switch: \"a\n  b\"\npath: a\n  b\nwhole: \"\"\n" }
+      - { path: escaped.yaml, document: texts, schema: Texts, text: "switch: \"a\\nb\"\npath: \"a\\nb\"\nwhole: \"a\\rb\"\n" }
+      - { path: empty.yaml, document: texts, schema: Texts, text: "path: \"\"\n" }
+  - name: a_bound_is_compared_and_shown_without_rounding
+    files:
+      - { path: right.yaml, document: texts, schema: Texts, text: "whole: 9223372036854775807\ndecimal: 1.50\nhuge: 1e30\nopen: 1e-400\n" }
+      - { path: large.yaml, document: texts, schema: Texts, text: "whole: 9223372036854775808\ndecimal: 1.50000000000000000000000000000000000000000000000000000000000000000000000000000000000000001\nhuge: 1000000000000000000000000000001\nopen: -0\n" }
+      - { path: small.yaml, document: texts, schema: Texts, text: "whole: -3\ndecimal: -1.5000000000000000001\nhuge: -1.1e50\nopen: 0e9\n" }
+      - { path: hex.yaml, document: texts, schema: Texts, text: "whole: 0x7FFFFFFFFFFFFFFF\n" }
+      - { path: hexlarge.yaml, document: texts, schema: Texts, text: "whole: 0x8000000000000000\n" }
+  - name: a_number_without_an_end_breaks_a_bound
+    files:
+      - { path: large.yaml, document: texts, schema: Texts, text: "decimal: .inf\nhuge: +.INF\nopen: .inf\n" }
+      - { path: small.yaml, document: texts, schema: Texts, text: "decimal: -.inf\nhuge: -.Inf\n" }
+      - { path: none.yaml, document: texts, schema: Texts, text: "decimal: .nan\n" }
+      - { path: exponent.yaml, document: texts, schema: Texts, text: "decimal: 1e999999\nhuge: -1e99999999999999999999\nopen: 1e-99999999999999999999\n" }
+  - name: an_allowed_number_has_many_forms
+    files:
+      - { path: a.yaml, document: texts, schema: Texts, text: "level: 1.0\n" }
+      - { path: b.yaml, document: texts, schema: Texts, text: "level: 0x1\n" }
+      - { path: c.yaml, document: texts, schema: Texts, text: "level: 25e-1\n" }
+      - { path: d.yaml, document: texts, schema: Texts, text: "level: \"3\"\n" }
+      - { path: e.yaml, document: texts, schema: Texts, text: "level: true\n" }
+      - { path: f.yaml, document: texts, schema: Texts, text: "level: 3\n" }
+      - { path: g.yaml, document: texts, schema: Texts, text: "level: \"1\"\n" }
+      - { path: h.yaml, document: texts, schema: Texts, text: "level: \"true\"\n" }
+  - name: a_value_fits_every_part_of_all_of
+    files:
+      - { path: right.yaml, document: texts, schema: Texts, text: "both: axb\nnarrow: 6\nchosen: s\npair: [a, b]\n" }
+      - { path: first.yaml, document: texts, schema: Texts, text: "both: xb\nnarrow: 4\nchosen: r\npair: [a]\n" }
+      - { path: second.yaml, document: texts, schema: Texts, text: "both: axxxx\nnarrow: 10\nchosen: t\npair: [a, b, c, d]\n" }
+  - name: a_text_after_the_end_of_a_document_needs_three_dashes
+    files:
+      - { path: right.yaml, document: texts, schema: Texts, text: "text: a\n...\n---\nwrong: 1\n" }
+      - { path: wrong.yaml, document: texts, schema: Texts, text: "text: a\n...\nwrong: 1\n" }
+      - { path: end.yaml, document: texts, schema: Texts, text: "text: a\n...\n# b\n" }
+  - name: a_key_without_any_text_is_refused
+    files:
+      - { path: block.yaml, document: texts, schema: Texts, text: "text: a\n: 1\n" }
+      - { path: flow.yaml, document: texts, schema: Texts, text: "map: { : a }\n" }
+      - { path: null.yaml, document: texts, schema: Texts, text: "~: 1\n" }
+      - { path: quoted.yaml, document: texts, schema: Texts, text: "\"\": 1\n" }
+  - name: a_document_reads_tags_and_exact_bounds
+    files:
+      - { path: a.yaml, document: tagged, schema: Tagged, text: "a: 18446744073709551616\nb: 0.12\nc: 1\n" }

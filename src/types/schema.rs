@@ -16,6 +16,9 @@ use std::collections::BTreeMap;
 
 use regex::Regex;
 
+use crate::types::node::Node;
+use crate::types::number::Number;
+
 #[derive(Debug, Clone, Default)]
 pub struct OpenApi {
     pub schemas: BTreeMap<String, Schema>,
@@ -66,7 +69,7 @@ pub struct Schema {
     pub parts: Vec<Schema>,
     pub choices: Vec<Choice>,
     pub discriminator: Option<String>,
-    pub allowed: Vec<String>,
+    pub allowed: Vec<Node>,
     pub pattern: Option<Pattern>,
     pub bounds: Bounds,
     pub is_engine: bool,
@@ -89,8 +92,8 @@ pub struct Pattern {
 
 #[derive(Debug, Clone, Default)]
 pub struct Bounds {
-    pub minimum: Option<f64>,
-    pub maximum: Option<f64>,
+    pub minimum: Option<Number>,
+    pub maximum: Option<Number>,
     pub excludes_minimum: bool,
     pub excludes_maximum: bool,
     pub min_length: Option<usize>,

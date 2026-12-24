@@ -21,5 +21,8 @@ A tool passes one `FileKind` for each kind of file, an adapter for each port, an
 - The reader knows OpenAPI 3.0. The only form of OpenAPI 3.1 that the reader knows is a list of one type and `"null"` as the value of `type`.
 - A pattern for file names knows `*` inside one name. `**` has no special meaning.
 - The server reads a message of at most 64 MiB. A longer message, a broken header or a message without `Content-Length` ends the server with exit code 1 and the reason on stderr, because the start of the next message is unknown. A message with wrong JSON gets an error answer and the server continues.
+- A message with more than 1,000,000 values gets an error answer, because a small message can need much memory. The text of a file counts as one value.
+- The `id` of a request is a text or a whole number of 32 bits, as in the language server protocol. Every other `id` gets an error answer.
+- A hexadecimal or octal number above 128 bits is rounded.
 - A file outside of every workspace root still belongs to a project. The server finds the project by the file patterns of the tool.
 - The server reads the other files of a project again at each check. A change on the disk appears after the next change or save in the editor.

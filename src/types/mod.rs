@@ -14,4 +14,5 @@
 
 pub mod document;
 pub mod node;
+pub mod number;
 pub mod schema;

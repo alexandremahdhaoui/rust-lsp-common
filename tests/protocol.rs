@@ -135,7 +135,7 @@ fn a_broken_file_keeps_its_older_findings_and_names() {
     assert_eq!(messages.len(), 2, "{messages:?}");
     assert_eq!(
         messages[1],
-        "2:15-18 the value yes is no boolean, write true or false"
+        "2:15-18 the value yes is no boolean, write true or false without quotes"
     );
     assert_eq!(
         client.quiet_for(Duration::from_millis(200)),
@@ -487,16 +487,28 @@ fn a_message_without_an_end_stops_the_server_with_the_reason() {
 
 #[test]
 fn many_wrong_lines_are_reported_quickly() {
+    let short_file = time_of_two_reports(1_000);
+    let long_file = time_of_two_reports(8_000);
+    assert!(
+        long_file < short_file * 24,
+        "{short_file:?} for 1000 lines, {long_file:?} for 8000 lines"
+    );
+}
+
+fn time_of_two_reports(lines: usize) -> Duration {
     let project = Project::new(&[]);
     let mut client = Client::start(&project, &json!(["utf-8"]));
-    let text: String = (0..20_000)
+    let text: String = (0..lines)
         .map(|number| format!("  dish{number}: {{ minuts: 1 }}\n"))
         .collect();
+    let start = std::time::Instant::now();
     client.open("menu.yaml", &format!("dishes:\n{text}"));
-    assert_eq!(client.messages("menu.yaml").len(), 20_000);
+    assert_eq!(client.messages("menu.yaml").len(), lines);
     client.change("menu.yaml", 2, &format!("dishes:\n{text}  broken: [\n"));
-    assert_eq!(client.messages("menu.yaml").len(), 20_001);
+    assert_eq!(client.messages("menu.yaml").len(), lines + 1);
+    let time = start.elapsed();
     client.end();
+    time
 }
 
 #[test]
@@ -661,7 +673,7 @@ fn a_file_without_a_root_finds_its_project_by_its_name() {
     let mut client = Client::start(&project, &json!(["utf-8"]));
     client.open("weeks/one.yaml", "monday: stew\n");
     client.open("weeks/deep/weeks/two.yaml", "monday: stew\n");
-    client.quiet_for(Duration::from_millis(200));
+    assert_eq!(client.messages("weeks/one.yaml"), Vec::<String>::new());
     let folder = json!([{ "uri": format!("{}/", client.uri("")), "name": "all" }]);
     client.notify(
         "workspace/didChangeWorkspaceFolders",
@@ -673,5 +685,112 @@ fn a_file_without_a_root_finds_its_project_by_its_name() {
     );
     client.change("weeks/one.yaml", 2, "monday: tea\n");
     assert_eq!(client.messages("weeks/one.yaml").len(), 1);
+    client.end();
+}
+
+#[test]
+fn a_request_with_a_wrong_id_gets_an_error() {
+    let project = Project::new(&[]);
+    let mut client = Client::start(&project, &json!(["utf-8"]));
+    for (written, answered) in [
+        ("2147483648", json!(2_147_483_648_i64)),
+        ("5000000000", json!(5_000_000_000_i64)),
+        ("1.5", json!(1.5)),
+        ("[7]", Value::Null),
+    ] {
+        client.send_text(&format!(
+            r#"{{"jsonrpc": "2.0", "id": {written}, "method": "textDocument/completion"}}"#
+        ));
+        let answer = client.wait(|message| message.get("error").is_some());
+        assert_eq!(answer["id"], answered);
+        assert_eq!(answer["error"]["code"], -32600);
+        assert_eq!(
+            answer["error"]["message"],
+            format!(
+                "the id {written} is no text and no whole number from -2147483648 to 2147483647"
+            )
+        );
+    }
+    client.end();
+}
+
+#[test]
+fn a_message_with_too_many_values_is_refused() {
+    let project = Project::new(&[]);
+    let mut client = Client::start(&project, &json!(["utf-8"]));
+    let values = "1,".repeat(1_000_001);
+    client.send_text(&format!(
+        r#"{{"jsonrpc": "2.0", "id": 7, "method": "x", "params": [{values}1]}}"#
+    ));
+    let answer = client.wait(|message| message.get("error").is_some());
+    assert_eq!(
+        answer["error"]["message"],
+        "the message has more than 1000000 values"
+    );
+    client.open("menu.yaml", &format!("# {values}\n{MENU}"));
+    assert_eq!(client.messages("menu.yaml"), Vec::<String>::new());
+    client.end();
+}
+
+#[test]
+fn a_closed_output_ends_the_server_with_the_reason() {
+    let project = Project::new(&[]);
+    for text in [r#"{"jsonrpc": "2.0", "id": 9, "method": "x"}"#, "{"] {
+        let mut client = Client::start(&project, &json!(["utf-8"]));
+        client.close_output();
+        client.repeat_until_the_server_ends(text);
+        assert_eq!(
+            client.last_words(),
+            "menu lsp: writing to the client: Broken pipe (os error 32)\n"
+        );
+    }
+}
+
+#[test]
+fn an_old_version_is_never_reported_while_a_newer_one_waits() {
+    let project = Project::new(&[]);
+    let mut client = Client::start(&project, &json!(["utf-8"]));
+    client.open("menu.yaml", "dishes: { busy: {} }\n");
+    client.send_request("textDocument/completion", client.at("menu.yaml", 0, 0));
+    for version in 2..=4 {
+        client.change("menu.yaml", version, "dishes: { busy: {} }\nwrong: 1\n");
+    }
+    assert_eq!(client.report("menu.yaml")["version"], 4);
+    client.end();
+}
+
+#[test]
+fn many_findings_in_one_line_are_reported_quickly() {
+    let in_one_line = time_of_report(6_000, " ");
+    let in_many_lines = time_of_report(6_000, "\n  ");
+    assert!(
+        in_one_line < in_many_lines * 4,
+        "{in_one_line:?} for one line, {in_many_lines:?} for many lines"
+    );
+}
+
+fn time_of_report(findings: usize, between: &str) -> Duration {
+    let project = Project::new(&[]);
+    let mut client = Client::start(&project, &json!(["utf-16"]));
+    let dishes: String = (0..findings)
+        .map(|number| format!("é{number}: {{ minuts: 1 }},{between}"))
+        .collect();
+    let start = std::time::Instant::now();
+    client.open("menu.yaml", &format!("dishes: {{ {dishes} }}\n"));
+    assert_eq!(client.messages("menu.yaml").len(), findings);
+    let time = start.elapsed();
+    client.end();
+    time
+}
+
+#[test]
+fn a_lone_carriage_return_ends_a_line() {
+    let project = Project::new(&[]);
+    let mut client = Client::start(&project, &json!(["utf-8"]));
+    client.open("menu.yaml", "dishes: {}\rwrong: 1\r");
+    assert_eq!(
+        client.messages("menu.yaml"),
+        [r#"1:0-5 the key "wrong" is unknown, the keys are dishes"#]
+    );
     client.end();
 }

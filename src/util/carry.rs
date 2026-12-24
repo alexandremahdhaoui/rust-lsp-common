@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use crate::types::document::Place;
+use crate::util::lines::Lines;
 
 pub struct Carry {
     same_start: usize,
@@ -23,8 +24,8 @@ pub struct Carry {
 
 impl Carry {
     pub fn between(old: &str, new: &str) -> Self {
-        let (old, new): (Vec<&str>, Vec<&str>) =
-            (old.split('\n').collect(), new.split('\n').collect());
+        let (old, new) = (Lines::of(old), Lines::of(new));
+        let (old, new) = (old.all(), new.all());
         let same_start = old
             .iter()
             .zip(&new)

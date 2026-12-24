@@ -12,12 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::cmp::Ordering;
+
 use crate::types::document::Place;
+use crate::types::number::Number;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
     pub place: Option<Place>,
     pub body: Body,
+    pub refusal: Option<Refusal>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,7 +29,13 @@ pub enum Body {
     Map(Vec<(Node, Node)>),
     List(Vec<Node>),
     Quoted(String),
-    Plain(String),
+    Plain(String, PlainKind),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub message: String,
+    pub is_about_tag: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,16 +48,45 @@ pub enum PlainKind {
 }
 
 impl Node {
-    pub fn empty_map() -> Self {
+    pub fn of(body: Body) -> Self {
         Self {
             place: None,
-            body: Body::Map(Vec::new()),
+            body,
+            refusal: None,
         }
     }
 
     pub fn text(&self) -> Option<&str> {
         match &self.body {
-            Body::Quoted(text) | Body::Plain(text) => Some(text),
+            Body::Quoted(text) | Body::Plain(text, _) => Some(text),
+            Body::Map(_) | Body::List(_) => None,
+        }
+    }
+
+    pub fn text_in_one_line(&self) -> Option<&str> {
+        self.place?;
+        self.text()
+            .filter(|text| !text.is_empty() && !text.contains(['\r', '\n']))
+    }
+
+    pub fn number(&self) -> Option<Number> {
+        match &self.body {
+            Body::Plain(text, PlainKind::Integer | PlainKind::Number) => Number::read(text),
+            _ => None,
+        }
+    }
+
+    pub fn is_same_scalar(&self, other: &Self) -> bool {
+        match (self.number(), other.number()) {
+            (Some(left), Some(right)) => left.compare(&right) == Ordering::Equal,
+            _ => self.text() == other.text() && self.kind() == other.kind(),
+        }
+    }
+
+    pub fn kind(&self) -> Option<PlainKind> {
+        match self.body {
+            Body::Quoted(_) => Some(PlainKind::Text),
+            Body::Plain(_, kind) => Some(kind),
             Body::Map(_) | Body::List(_) => None,
         }
     }
@@ -74,7 +113,7 @@ impl Node {
     }
 
     pub fn is_null(&self) -> bool {
-        matches!(&self.body, Body::Plain(text) if plain_kind(text) == PlainKind::Null)
+        matches!(self.body, Body::Plain(_, PlainKind::Null))
     }
 
     pub fn first_place(&self) -> Option<Place> {
@@ -83,7 +122,7 @@ impl Node {
                 .iter()
                 .find_map(|(key, value)| key.first_place().or_else(|| value.first_place())),
             Body::List(items) => items.iter().find_map(Node::first_place),
-            Body::Quoted(_) | Body::Plain(_) => None,
+            Body::Quoted(_) | Body::Plain(..) => None,
         })
     }
 }
@@ -95,13 +134,10 @@ pub fn plain_kind(text: &str) -> PlainKind {
         ".nan" | ".NaN" | ".NAN" => return PlainKind::Number,
         _ => {}
     }
-    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
-    if matches!(unsigned, ".inf" | ".Inf" | ".INF") {
-        return PlainKind::Number;
-    }
-    if number_of(text).is_none() {
+    if Number::read(text).is_none() {
         return PlainKind::Text;
     }
+    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
     let whole = text.starts_with("0x")
         || text.starts_with("0o")
         || unsigned.bytes().all(|byte| byte.is_ascii_digit());
@@ -110,21 +146,4 @@ pub fn plain_kind(text: &str) -> PlainKind {
     } else {
         PlainKind::Number
     }
-}
-
-pub fn number_of(text: &str) -> Option<f64> {
-    let radix = |prefix: &str, radix: u32| {
-        let digits = text
-            .strip_prefix(prefix)
-            .filter(|digits| !digits.is_empty())?;
-        digits.chars().try_fold(0.0, |sum, digit| {
-            Some(sum * f64::from(radix) + f64::from(digit.to_digit(radix)?))
-        })
-    };
-    let decimal = || {
-        let known =
-            |byte: u8| byte.is_ascii_digit() || matches!(byte, b'.' | b'e' | b'E' | b'+' | b'-');
-        text.bytes().all(known).then(|| text.parse().ok()).flatten()
-    };
-    radix("0x", 16).or_else(|| radix("0o", 8)).or_else(decimal)
 }

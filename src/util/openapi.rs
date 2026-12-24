@@ -15,7 +15,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::types::document::{Finding, Place};
-use crate::types::node::{plain_kind, Body, Node, PlainKind};
+use crate::types::node::{Body, Node, PlainKind};
+use crate::types::number::Number;
 use crate::types::schema::{Choice, Kind, OpenApi, Schema};
 use crate::util::{pattern, wording, yaml};
 
@@ -92,8 +93,8 @@ impl Reader<'_> {
     }
 
     fn refuse_kind(&mut self, value: &Value, kind: Kind) {
-        let written = value.node.place.and_then(|_| value.node.text());
-        self.refuse(value.place(), wording::wrong_type(written, kind));
+        let message = wording::wrong_type(value.node.text_in_one_line(), kind);
+        self.refuse(value.place(), message);
     }
 
     fn check_links(&mut self, schemas: &BTreeMap<String, Schema>) {
@@ -161,7 +162,13 @@ impl Reader<'_> {
                 }
             }
             "discriminator" => self.discriminator(schema, value),
-            "enum" => schema.allowed = self.texts(value),
+            "enum" => {
+                let entries = self.list(value).into_iter().map(|entry| entry.node);
+                schema.allowed = entries
+                    .filter(|node| node.text().is_some())
+                    .cloned()
+                    .collect();
+            }
             "pattern" => schema.pattern = self.pattern(value),
             "minimum" => schema.bounds.minimum = self.number(value),
             "maximum" => schema.bounds.maximum = self.number(value),
@@ -305,8 +312,7 @@ impl Reader<'_> {
 
     fn text(&mut self, value: &Value) -> Option<String> {
         match &value.node.body {
-            Body::Quoted(text) => Some(text.clone()),
-            Body::Plain(text) if plain_kind(text) == PlainKind::Text => Some(text.clone()),
+            Body::Quoted(text) | Body::Plain(text, PlainKind::Text) => Some(text.clone()),
             _ => {
                 self.refuse_kind(value, Kind::String);
                 None
@@ -316,9 +322,7 @@ impl Reader<'_> {
 
     fn switch(&mut self, value: &Value) -> bool {
         match &value.node.body {
-            Body::Plain(text) if plain_kind(text) == PlainKind::Boolean => {
-                text.to_lowercase() == "true"
-            }
+            Body::Plain(text, PlainKind::Boolean) => text.to_lowercase() == "true",
             _ => {
                 self.refuse_kind(value, Kind::Boolean);
                 false
@@ -326,11 +330,8 @@ impl Reader<'_> {
         }
     }
 
-    fn number(&mut self, value: &Value) -> Option<f64> {
-        let number = match &value.node.body {
-            Body::Plain(text) => crate::types::node::number_of(text),
-            _ => None,
-        };
+    fn number(&mut self, value: &Value) -> Option<Number> {
+        let number = value.node.number();
         if number.is_none() {
             self.refuse_kind(value, Kind::Number);
         }
@@ -339,7 +340,7 @@ impl Reader<'_> {
 
     fn count(&mut self, value: &Value) -> Option<usize> {
         let count = match &value.node.body {
-            Body::Plain(text) => text.parse().ok(),
+            Body::Plain(text, PlainKind::Integer) => text.parse().ok(),
             _ => None,
         };
         if count.is_none() {
