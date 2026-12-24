@@ -53,7 +53,7 @@ for _, found in ipairs(vim.diagnostic.get(0)) do
   say(('%d:%d-%d %s'):format(found.lnum + 1, found.col + 1, found.end_col + 1, found.message))
 end
 
-vim.api.nvim_buf_set_lines(0, 1, 3, false, { 'monday: stew', 'cook: Ada' })
+vim.api.nvim_buf_set_lines(0, 1, 4, false, { 'monday: stew', 'cook: Ada' })
 wait_for_count(0)
 say('after the repair: ' .. #vim.diagnostic.get(0))
 
@@ -68,9 +68,9 @@ say('completion: ' .. labels(ask('textDocument/completion', 2, 9), function(item
 local place = ask('textDocument/definition', 2, 10)[1]
 
 open('menu.yaml')
-vim.api.nvim_buf_set_lines(0, 1, 3, false, { '  soup: {  }', '  stew: [ }' })
+vim.api.nvim_buf_set_lines(0, 1, 5, false, { '  soup:', '    ', '  stew: [ }' })
 say('completion after a wrong line below: '
-  .. labels(ask('textDocument/completion', 2, 11), function(item) return item.label .. ': ' .. item.detail end))
+  .. labels(ask('textDocument/completion', 3, 5), function(item) return item.label .. ': ' .. item.detail end))
 
 say(('jump: %s line %d column %d'):format(place.uri:match('[^/]+$'), place.range.start.line + 1, place.range.start.character + 1))
 

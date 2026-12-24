@@ -118,19 +118,17 @@ fn read_body(input: &mut impl BufRead) -> Result<Option<Vec<u8>>, ReadError> {
 
 fn message_of(body: &[u8]) -> Result<Message, Value> {
     let refusal = |id: Value, code: ErrorCode, message: String| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code as i32, "message": message } });
-    if separators(body) > MOST_VALUES {
+    let separators = signs(body).filter(|(_, sign)| matches!(sign, b',' | b':'));
+    if separators.count() > MOST_VALUES {
         let message = format!("the message has more than {MOST_VALUES} values");
-        return Err(refusal(Value::Null, ErrorCode::InvalidRequest, message));
+        return Err(refusal(id_in(body), ErrorCode::InvalidRequest, message));
     }
     let value: Value = serde_json::from_slice(body).map_err(|error| {
         let message = format!("the message is no JSON: {error}");
         refusal(Value::Null, ErrorCode::ParseError, message)
     })?;
-    let id = match &value["id"] {
-        id @ (Value::Number(_) | Value::String(_)) => id.clone(),
-        _ => Value::Null,
-    };
     let written_id = &value["id"];
+    let id = id_to_repeat(written_id);
     let is_id = |id: &Value| serde_json::from_value::<RequestId>(id.clone()).is_ok();
     if !written_id.is_null() && !is_id(written_id) {
         let message = format!(
@@ -146,20 +144,58 @@ fn message_of(body: &[u8]) -> Result<Message, Value> {
     })
 }
 
-fn separators(body: &[u8]) -> usize {
+fn signs(body: &[u8]) -> impl Iterator<Item = (usize, u8)> + '_ {
     let mut is_text = false;
     let mut is_escaped = false;
-    let mut count = 0;
-    for byte in body {
-        match byte {
-            _ if is_escaped => is_escaped = false,
-            b'\\' if is_text => is_escaped = true,
-            b'"' => is_text = !is_text,
-            b',' | b':' if !is_text => count += 1,
+    body.iter().copied().enumerate().filter(move |(_, byte)| {
+        if is_escaped {
+            is_escaped = false;
+            return false;
+        }
+        is_escaped = is_text && *byte == b'\\';
+        if *byte == b'"' {
+            is_text = !is_text;
+            return true;
+        }
+        !is_text
+    })
+}
+
+fn id_in(body: &[u8]) -> Value {
+    let mut depth = 0;
+    let mut quotes = (0, 0);
+    let mut start = None;
+    for (at, sign) in signs(body) {
+        match sign {
+            b'"' => quotes = (quotes.1, at),
+            b':' if depth == 1 && body[quotes.0..=quotes.1] == *b"\"id\"" => start = Some(at + 1),
+            b'{' | b'[' => depth += 1,
+            b',' | b'}' if depth == 1 => {
+                if let Some(start) = start {
+                    return scalar_id(&body[start..at]);
+                }
+                depth -= i32::from(sign == b'}');
+            }
+            b'}' | b']' => depth -= 1,
             _ => {}
         }
     }
-    count
+    Value::Null
+}
+
+fn scalar_id(written: &[u8]) -> Value {
+    if written.trim_ascii_start().starts_with(b"[") || written.trim_ascii_start().starts_with(b"{")
+    {
+        return Value::Null;
+    }
+    id_to_repeat(&serde_json::from_slice(written).unwrap_or_default())
+}
+
+fn id_to_repeat(id: &Value) -> Value {
+    match id {
+        Value::Number(_) | Value::String(_) => id.clone(),
+        _ => Value::Null,
+    }
 }
 
 fn write_body(body: &str) -> io::Result<()> {
@@ -185,7 +221,27 @@ mod tests {
 
     #[test]
     fn a_separator_inside_a_text_does_not_count() {
-        assert_eq!(separators(br#"{"a\",:": "b,\\", "c": [1, 2]}"#), 4);
+        let signs: Vec<u8> = signs(br#"{"a\",:":"b,\\","c":[1,2]}"#)
+            .map(|(_, sign)| sign)
+            .collect();
+        assert_eq!(signs, br#"{"":"","":[1,2]}"#);
+    }
+
+    #[test]
+    fn the_id_of_a_long_message_stands_beside_its_method() {
+        for (body, id) in [
+            (r#"{"id":7,"params":{"id":8}}"#, json!(7)),
+            (r#"{"params":{"id":8},"id" : "a,}"}"#, json!("a,}")),
+            (r#"{"params":[{"id":8}]}"#, Value::Null),
+            (r#"{"method":"id","params":1}"#, Value::Null),
+            (r#"{"id":[1,2]}"#, Value::Null),
+            (r#"{"id":{"a":1}}"#, Value::Null),
+            (r#"{"id":true}"#, Value::Null),
+            (r#"[{"id":7}]"#, Value::Null),
+            (r#"{"id":"#, Value::Null),
+        ] {
+            assert_eq!(id_in(body.as_bytes()), id, "{body}");
+        }
     }
 
     #[test]

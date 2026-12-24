@@ -50,6 +50,20 @@ fn expect(name: &str, expected: &[&str]) {
 }
 
 #[test]
+fn a_file_in_the_style_of_json_has_the_same_findings() {
+    expect(
+        "a_file_in_the_style_of_json_is_read_too",
+        &[
+            r#"menu.yaml:1:11-15 missing-key: the key "minutes" is missing, add minutes"#,
+            r#"menu.yaml:1:19-25 unknown-key: the key "minuts" is unknown, the keys are cook, minutes, write minutes"#,
+            "menu.yaml:1:60-63 wrong-type: the value 1 is no integer, write a number without quotes, such as 1",
+            "menu.yaml:2:1-5 wrong-type: the value is no object, write keys with values",
+            r#"menu.yaml:2:36-42 missing-key: the key "dish" is missing, add dish"#,
+        ],
+    );
+}
+
+#[test]
 fn keys_are_refused_by_name() {
     expect("a_correct_file_has_no_finding", &[]);
     expect(
@@ -67,8 +81,8 @@ fn keys_are_refused_by_name() {
     expect(
         "a_short_wrong_key_gets_no_far_repair",
         &[
-            r#"menu.yaml:1:31-33 unknown-key: the key "co" is unknown, the keys are cook, minutes"#,
-            r#"menu.yaml:1:40-42 unknown-key: the key "ck" is unknown, the keys are cook, minutes"#,
+            r#"menu.yaml:4:5-7 unknown-key: the key "co" is unknown, the keys are cook, minutes"#,
+            r#"menu.yaml:5:5-7 unknown-key: the key "ck" is unknown, the keys are cook, minutes"#,
         ],
     );
     expect(
@@ -86,8 +100,8 @@ fn keys_are_refused_by_name() {
     expect(
         "a_key_in_a_closed_object_is_refused",
         &[
-            r#"menu.yaml:2:11-12 unknown-key: the key "a" is unknown, no key is allowed here, remove a"#,
-            r#"menu.yaml:3:9-10 unknown-key: the key "b" is unknown, no key is allowed here, remove b"#,
+            r#"menu.yaml:3:3-4 unknown-key: the key "a" is unknown, no key is allowed here, remove a"#,
+            r#"menu.yaml:5:3-4 unknown-key: the key "b" is unknown, no key is allowed here, remove b"#,
         ],
     );
 }
@@ -101,15 +115,15 @@ fn a_key_twice_is_refused() {
     expect(
         "a_key_that_is_no_text",
         &[
-            "menu.yaml:1:13-14 wrong-type: the value is no string, write a text, in quotes when it looks like a number",
+            "menu.yaml:2:5-6 wrong-type: the value is no string, write a text, in quotes when it looks like a number",
         ],
     );
     expect(
         "a_free_key_twice_marks_the_second_key",
         &[
-            r#"menu.yaml:3:3-7 duplicate-key: the key "soup" stands twice, remove one of them"#,
-            r#"menu.yaml:3:3-7 missing-key: the key "minutes" is missing, add minutes"#,
-            r#"menu.yaml:3:11-17 unknown-key: the key "minuts" is unknown, the keys are cook, minutes, write minutes"#,
+            r#"menu.yaml:4:3-7 duplicate-key: the key "soup" stands twice, remove one of them"#,
+            r#"menu.yaml:4:3-7 missing-key: the key "minutes" is missing, add minutes"#,
+            r#"menu.yaml:5:5-11 unknown-key: the key "minuts" is unknown, the keys are cook, minutes, write minutes"#,
         ],
     );
 }
@@ -121,7 +135,7 @@ fn a_missing_key_marks_the_nearest_word() {
         &[
             r#"menu.yaml:2:3-7 missing-key: the key "minutes" is missing, add minutes"#,
             r#"menu.yaml:4:3-7 missing-key: the key "minutes" is missing, add minutes"#,
-            r#"menu.yaml:5:3-6 missing-key: the key "minutes" is missing, add minutes"#,
+            r#"menu.yaml:6:3-6 missing-key: the key "minutes" is missing, add minutes"#,
         ],
     );
     expect(
@@ -160,12 +174,12 @@ fn the_form_of_the_file_decides_what_is_checked() {
     expect(
         "an_anchor_and_its_aliases_give_one_finding",
         &[
-            r#"menu.yaml:2:29-34 unknown-key: the key "coook" is unknown, the keys are cook, minutes, write cook"#,
+            r#"menu.yaml:4:5-10 unknown-key: the key "coook" is unknown, the keys are cook, minutes, write cook"#,
         ],
     );
     expect(
         "a_merge_key_is_unknown",
-        &[r#"menu.yaml:3:11-13 unknown-key: the key "<<" is unknown, the keys are cook, minutes"#],
+        &[r#"menu.yaml:5:5-7 unknown-key: the key "<<" is unknown, the keys are cook, minutes"#],
     );
     let itself = lines("an_anchor_that_contains_itself");
     assert!(
@@ -189,7 +203,7 @@ fn a_plain_value_follows_the_core_schema_of_yaml() {
     assert_eq!(
         lines("texts_that_look_like_other_types"),
         [
-            r#"setup.yaml:2:5-8 wrong-type: the value yes is true in YAML 1.1 and a text in YAML 1.2, write true or "yes""#
+            r#"setup.yaml:2:5-8 wrong-type: the value yes is true in YAML 1.1 and a text in YAML 1.2, write true to keep the old meaning or "yes" for a text"#
                 .to_string(),
             no_text(5, "5-8", "1e3"),
             no_text(6, "5-9", "0x1F"),
@@ -238,8 +252,8 @@ fn a_wrong_type_names_the_right_form() {
         "a_map_or_a_list_in_place_of_a_text_marks_the_key",
         &[
             "setup.yaml:1:1-5 wrong-type: the value is no string, write a text, in quotes when it looks like a number",
-            "setup.yaml:2:1-5 wrong-type: the value is no string, write a text, in quotes when it looks like a number",
-            "setup.yaml:4:1-6 wrong-type: the value is no integer, write a number without quotes, such as 1",
+            "setup.yaml:3:1-5 wrong-type: the value is no string, write a text, in quotes when it looks like a number",
+            "setup.yaml:5:1-6 wrong-type: the value is no integer, write a number without quotes, such as 1",
         ],
     );
     expect(
@@ -313,7 +327,7 @@ fn a_pattern_means_the_same_as_in_go() {
         &[
             r#"setup.yaml:1:7-9 pattern: the value "Ab" does not match the pattern ^[a-z]+$, write a text that matches the pattern"#,
             r#"setup.yaml:2:7-11 pattern: the value "a1b2" does not match the pattern [0-9]{2}, write a text that matches the pattern"#,
-            r#"setup.yaml:3:12-14 pattern: the value "A1" does not match the pattern ^[a-z]+$, write a text that matches the pattern"#,
+            r#"setup.yaml:4:6-8 pattern: the value "A1" does not match the pattern ^[a-z]+$, write a text that matches the pattern"#,
         ],
     );
     expect(
@@ -330,7 +344,7 @@ fn a_kind_chooses_the_schema() {
         "the_kind_chooses_the_allowed_keys",
         &[
             r#"scripts.yaml:1:1-9 missing-key: the key "scripts" is missing, add scripts"#,
-            r#"scripts.yaml:2:1-5 unknown-key: the key "refs" is unknown, the keys are kind, metadata, scripts"#,
+            r#"scripts.yaml:3:1-5 unknown-key: the key "refs" is unknown, the keys are kind, metadata, scripts"#,
         ],
     );
     expect(
@@ -360,7 +374,7 @@ fn a_kind_chooses_the_schema() {
     expect(
         "a_choice_without_a_kind_takes_the_schema_with_the_fewest_findings",
         &[
-            "c.yaml:1:23-27 wrong-type: the value many is no integer, write a number without quotes, such as 1",
+            "c.yaml:3:8-12 wrong-type: the value many is no integer, write a number without quotes, such as 1",
             "d.yaml:1:8-12 wrong-type: the value wide is no integer, write a number without quotes, such as 1",
         ],
     );
@@ -402,7 +416,7 @@ fn a_name_is_searched_in_every_file_of_the_project() {
         "a_wrong_name_names_all_names_in_order",
         &[
             r#"week.yaml:1:9-12 unknown-name: the dish "sup" is unknown, the dishes are bread, soup, stew, write soup"#,
-            r#"week.yaml:2:13-16 unknown-name: the dish "stw" is unknown, the dishes are bread, soup, stew, write stew"#,
+            r#"week.yaml:3:3-6 unknown-name: the dish "stw" is unknown, the dishes are bread, soup, stew, write stew"#,
         ],
     );
     expect(
@@ -430,15 +444,15 @@ fn an_engine_describes_its_own_settings() {
         &[
             r#"forge.yaml:2:5-9 missing-key: the key "command" is missing, add command"#,
             r#"forge.yaml:3:7-13 unknown-key: the key "comand" is unknown, the keys are before, command, env, write command"#,
-            r#"forge.yaml:4:17-23 unknown-key: the key "comand" is unknown, the keys are command, write command"#,
-            r#"forge.yaml:7:40-41 unknown-key: the key "a" is unknown, no key is allowed here, remove a"#,
+            r#"forge.yaml:5:9-15 unknown-key: the key "comand" is unknown, the keys are command, write command"#,
+            r#"forge.yaml:10:7-8 unknown-key: the key "a" is unknown, no key is allowed here, remove a"#,
         ],
     );
     expect(
         "an_engine_inside_an_engine",
         &[
-            "forge.yaml:5:57-58 wrong-type: the value 5 is no string, write a text, in quotes when it looks like a number",
-            "forge.yaml:6:21-37 unknown-engine: no engine has the address \"forge://nobody\"",
+            "forge.yaml:7:22-23 wrong-type: the value 5 is no string, write a text, in quotes when it looks like a number",
+            "forge.yaml:8:19-35 unknown-engine: no engine has the address \"forge://nobody\"",
         ],
     );
     expect(
@@ -469,54 +483,54 @@ fn a_part_of_a_document_that_nobody_checks_is_refused() {
     expect(
         "a_reference_without_a_target",
         &[
-            r#"target:7:23-49 document: the schema "Dsh" is unknown, the schemas are Dish, Menu, write Dish"#,
+            r#"target:8:17-43 document: the schema "Dsh" is unknown, the schemas are Dish, Menu, write Dish"#,
         ],
     );
     expect(
         "a_pattern_that_one_language_cannot_read",
         &[
-            r#"pattern:7:40-51 document: Go and Rust cannot both read the pattern "^(?!soup)", write a pattern without look ahead, look behind and back reference"#,
+            r#"pattern:9:20-31 document: Go and Rust cannot both read the pattern "^(?!soup)", write a pattern without look ahead, look behind and back reference"#,
         ],
     );
     expect(
         "a_word_that_no_reader_checks",
-        &[r#"word:7:31-34 document: no reader checks the word "not", remove not"#],
+        &[r#"word:9:11-14 document: no reader checks the word "not", remove not"#],
     );
     expect(
         "a_type_that_openapi_does_not_have",
         &[
-            r#"type:7:23-27 document: the type "text" is unknown, the types are array, boolean, integer, number, object, string"#,
+            r#"type:8:17-21 document: the type "text" is unknown, the types are array, boolean, integer, number, object, string"#,
         ],
     );
     expect(
         "a_list_of_two_types",
-        &["types:7:17-21 document: the value is no string, write a text, in quotes when it looks like a number"],
+        &["types:8:11-15 document: the value is no string, write a text, in quotes when it looks like a number"],
     );
     expect(
         "references_in_a_circle",
         &[
-            r#"circle:4:19-46 document: the schema "Menu" refers only to itself, write its type"#,
-            r#"circle:5:19-46 document: the schema "Week" refers only to itself, write its type"#,
+            r#"circle:5:13-40 document: the schema "Menu" refers only to itself, write its type"#,
+            r#"circle:7:13-40 document: the schema "Week" refers only to itself, write its type"#,
         ],
     );
     expect(
         "a_circle_through_parts_and_choices",
         &[
-            r#"parts:4:29-56 document: the schema "Menu" refers only to itself, write its type"#,
-            r#"parts:5:47-74 document: the schema "Week" refers only to itself, write its type"#,
+            r#"parts:6:17-44 document: the schema "Menu" refers only to itself, write its type"#,
+            r#"parts:10:17-44 document: the schema "Week" refers only to itself, write its type"#,
         ],
     );
     expect(
         "a_word_with_a_value_of_the_wrong_type",
         &[
             "required:6:17-21 document: the value dish is no array, write a list, each entry starts with a dash",
-            "required:7:54-58 document: the value many is no integer, write a number without quotes, such as 1",
+            "required:10:22-26 document: the value many is no integer, write a number without quotes, such as 1",
         ],
     );
     expect(
         "a_schema_inside_itself_is_allowed",
         &[
-            r#"menu.yaml:1:21-25 unknown-key: the key "menu" is unknown, the keys are menus, write menus"#,
+            r#"menu.yaml:3:9-13 unknown-key: the key "menu" is unknown, the keys are menus, write menus"#,
         ],
     );
 }
@@ -632,32 +646,93 @@ fn a_tag_decides_the_type_and_an_unknown_tag_is_refused() {
             r#"texts.yaml:1:12-13 wrong-type: the tag !foo is unknown, remove !foo"#,
             r#"texts.yaml:2:10-11 wrong-type: the value 5 is no integer, write a number without quotes, such as 1"#,
             r#"texts.yaml:3:1-5 wrong-type: the tag !set is unknown, remove !set"#,
-            r#"texts.yaml:4:16-17 wrong-type: the tag !foo is unknown, remove !foo"#,
-            r#"texts.yaml:4:24-25 wrong-type: the tag !foo is unknown, remove !foo"#,
-            r#"texts.yaml:6:10-11 wrong-type: the tag !foo is unknown, remove !foo"#,
-            r#"texts.yaml:7:14-18 wrong-type: the tag !!binary is unknown, remove !!binary"#,
-            r#"texts.yaml:8:5-6 wrong-type: the tag !foo is unknown, remove !foo"#,
-            r#"texts.yaml:9:11-12 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:6:11-12 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:7:8-9 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:9:10-11 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:10:14-18 wrong-type: the tag !!binary is unknown, remove !!binary"#,
+            r#"texts.yaml:11:5-6 wrong-type: the tag !foo is unknown, remove !foo"#,
+            r#"texts.yaml:14:7-8 wrong-type: the tag !foo is unknown, remove !foo"#,
         ],
     );
     expect(
         "a_tag_that_does_not_fit_a_list_or_a_map_is_refused_in_a_free_place",
         &[
             r#"texts.yaml:2:3-4 wrong-type: the value is no string, write a text, in quotes when it looks like a number"#,
-            r#"texts.yaml:3:3-4 wrong-type: the value is no array, write a list, each entry starts with a dash"#,
-            r#"texts.yaml:4:3-4 wrong-type: the value is no object, write keys with values"#,
-            r#"texts.yaml:5:12-13 wrong-type: the value j is no object, write keys with values"#,
-            r#"texts.yaml:6:3-4 wrong-type: the value is not empty, remove !!null"#,
+            r#"texts.yaml:4:3-4 wrong-type: the value is no array, write a list, each entry starts with a dash"#,
+            r#"texts.yaml:6:3-4 wrong-type: the value is no object, write keys with values"#,
+            r#"texts.yaml:8:12-13 wrong-type: the value j is no object, write keys with values"#,
+            r#"texts.yaml:9:3-4 wrong-type: the value is not empty, remove !!null"#,
         ],
     );
     expect(
         "a_tag_that_does_not_fit_its_text_is_refused",
         &[
             r#"empty.yaml:1:16-18 wrong-type: the value is no boolean, write true or false without quotes"#,
-            r#"free.yaml:1:23-28 wrong-type: the value yes is no boolean, write true or false without quotes"#,
-            r#"free.yaml:1:39-40 wrong-type: the value x is no integer, write a number without quotes, such as 1"#,
-            r#"free.yaml:1:53-54 wrong-type: the value x is no number, write a number without quotes, such as 1.5"#,
-            r#"free.yaml:1:66-67 wrong-type: the value x is not empty, remove !!null"#,
+            r#"free.yaml:2:13-18 wrong-type: the value yes is no boolean, write true or false without quotes"#,
+            r#"free.yaml:3:12-13 wrong-type: the value x is no integer, write a number without quotes, such as 1"#,
+            r#"free.yaml:4:14-15 wrong-type: the value x is no number, write a number without quotes, such as 1.5"#,
+            r#"free.yaml:5:13-14 wrong-type: the value x is not empty, remove !!null"#,
+        ],
+    );
+}
+
+#[test]
+fn a_value_with_another_meaning_in_yaml_1_1_names_both_meanings() {
+    let refused = |place: &str, text: &str, old: &str, new: &str| {
+        let end = place
+            .rsplit(':')
+            .next()
+            .and_then(|start| start.parse().ok());
+        let end = end.unwrap_or(0) + text.len();
+        format!(
+            r#"{place}-{end} wrong-type: the value {text} is {old} in YAML 1.1 and {new} in YAML 1.2, write {old} to keep the old meaning or "{text}" for a text"#
+        )
+    };
+    let mut expected = vec![refused("booleans.yaml:1:7", "yes", "true", "a text")];
+    let words = [
+        ("true", ["y", "Y", "yes", "Yes", "YES", "on", "On", "ON"]),
+        ("false", ["n", "N", "no", "No", "NO", "off", "Off", "OFF"]),
+    ];
+    let words = words
+        .iter()
+        .flat_map(|(old, words)| words.map(|word| (old, word)));
+    for (index, (old, word)) in words.enumerate() {
+        let place = format!("booleans.yaml:{}:5", index + 3);
+        expected.push(refused(&place, word, old, "a text"));
+    }
+    expected.push(refused("numbers.yaml:1:8", "0755", "493", "755"));
+    for (index, (text, old, new)) in [
+        ("0755", "493", "755"),
+        ("-017", "-15", "-17"),
+        ("+0755", "493", "755"),
+        ("1_000", "1000", "a text"),
+        ("1_0.5", "10.5", "a text"),
+        ("0b101", "5", "a text"),
+        ("-0b11", "-3", "a text"),
+        ("0x1_F", "31", "a text"),
+        ("0X1F", "31", "a text"),
+        ("-0x1F", "-31", "a text"),
+        ("1_", "1", "a text"),
+        ("0_7", "7", "a text"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let place = format!("numbers.yaml:{}:5", index + 3);
+        expected.push(refused(&place, text, old, new));
+    }
+    assert_eq!(
+        lines("a_value_that_changed_its_meaning_after_yaml_1_1_is_refused"),
+        expected
+    );
+}
+
+#[test]
+fn a_file_mode_names_the_number_that_keeps_its_meaning() {
+    expect(
+        "a_file_mode_with_a_leading_zero_names_its_decimal_number",
+        &[
+            r#"setup.yaml:4:20-24 wrong-type: the value 0440 is 288 in YAML 1.1 and 440 in YAML 1.2, write 288 to keep the old meaning or "0440" for a text"#,
         ],
     );
 }
@@ -667,69 +742,34 @@ fn a_form_with_two_meanings_is_refused_everywhere() {
     expect(
         "an_alias_repeats_no_refused_form",
         &[
-            "texts.yaml:1:13-14 wrong-type: the tag !foo is unknown, remove !foo",
-            "texts.yaml:1:44-45 wrong-type: the tag !foo is unknown, remove !foo",
-            r#"texts.yaml:1:57-61 wrong-type: the value 0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 or "0755""#,
+            "texts.yaml:2:3-4 wrong-type: the tag !foo is unknown, remove !foo",
+            "texts.yaml:6:5-6 wrong-type: the tag !foo is unknown, remove !foo",
+            r#"texts.yaml:7:10-14 wrong-type: the value 0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 to keep the old meaning or "0755" for a text"#,
         ],
     );
     expect(
         "a_key_twice_is_refused_in_a_free_place",
         &[
             r#"texts.yaml:3:3-4 duplicate-key: the key "a" stands twice, remove one of them"#,
-            r#"texts.yaml:4:14-15 duplicate-key: the key "c" stands twice, remove one of them"#,
-            r#"texts.yaml:4:20-23 duplicate-key: the key "c" stands twice, remove one of them"#,
-            r#"texts.yaml:5:15-16 duplicate-key: the key "e" stands twice, remove one of them"#,
-            r#"texts.yaml:6:14-15 duplicate-key: the key "f" stands twice, remove one of them"#,
-            r#"texts.yaml:7:1-6 unknown-key: the key "wrong" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
-            r#"texts.yaml:7:16-17 duplicate-key: the key "i" stands twice, remove one of them"#,
+            r#"texts.yaml:6:5-6 duplicate-key: the key "c" stands twice, remove one of them"#,
+            r#"texts.yaml:7:5-8 duplicate-key: the key "c" stands twice, remove one of them"#,
+            r#"texts.yaml:10:7-8 duplicate-key: the key "e" stands twice, remove one of them"#,
+            r#"texts.yaml:13:3-4 duplicate-key: the key "f" stands twice, remove one of them"#,
+            r#"texts.yaml:14:1-6 unknown-key: the key "wrong" is unknown, the keys are anything, both, chosen, decimal, huge, level, list, map, narrow, open, pair, path, switch, text, whole"#,
+            r#"texts.yaml:16:3-4 duplicate-key: the key "i" stands twice, remove one of them"#,
         ],
     );
     expect(
         "a_merge_key_is_refused_in_a_free_place",
         &[
-            r#"setup.yaml:3:8-10 unknown-key: the key "<<" is unknown, no reader merges keys, write the keys of the other object here"#,
+            r#"setup.yaml:5:5-7 unknown-key: the key "<<" is unknown, no reader merges keys, write the keys of the other object here"#,
         ],
     );
     expect(
         "a_list_as_a_key_is_refused_in_a_free_place",
         &[
-            r#"setup.yaml:1:13-14 wrong-type: the value is no string, write a text, in quotes when it looks like a number"#,
-            r#"setup.yaml:1:21-22 wrong-type: the value is no string, write a text, in quotes when it looks like a number"#,
-        ],
-    );
-    expect(
-        "a_value_that_changed_its_meaning_after_yaml_1_1_is_refused",
-        &[
-            r#"booleans.yaml:1:7-10 wrong-type: the value yes is true in YAML 1.1 and a text in YAML 1.2, write true or "yes""#,
-            r#"booleans.yaml:2:12-13 wrong-type: the value y is true in YAML 1.1 and a text in YAML 1.2, write true or "y""#,
-            r#"booleans.yaml:2:15-16 wrong-type: the value Y is true in YAML 1.1 and a text in YAML 1.2, write true or "Y""#,
-            r#"booleans.yaml:2:18-21 wrong-type: the value yes is true in YAML 1.1 and a text in YAML 1.2, write true or "yes""#,
-            r#"booleans.yaml:2:23-26 wrong-type: the value Yes is true in YAML 1.1 and a text in YAML 1.2, write true or "Yes""#,
-            r#"booleans.yaml:2:28-31 wrong-type: the value YES is true in YAML 1.1 and a text in YAML 1.2, write true or "YES""#,
-            r#"booleans.yaml:2:33-35 wrong-type: the value on is true in YAML 1.1 and a text in YAML 1.2, write true or "on""#,
-            r#"booleans.yaml:2:37-39 wrong-type: the value On is true in YAML 1.1 and a text in YAML 1.2, write true or "On""#,
-            r#"booleans.yaml:2:41-43 wrong-type: the value ON is true in YAML 1.1 and a text in YAML 1.2, write true or "ON""#,
-            r#"booleans.yaml:2:45-46 wrong-type: the value n is false in YAML 1.1 and a text in YAML 1.2, write false or "n""#,
-            r#"booleans.yaml:2:48-49 wrong-type: the value N is false in YAML 1.1 and a text in YAML 1.2, write false or "N""#,
-            r#"booleans.yaml:2:51-53 wrong-type: the value no is false in YAML 1.1 and a text in YAML 1.2, write false or "no""#,
-            r#"booleans.yaml:2:55-57 wrong-type: the value No is false in YAML 1.1 and a text in YAML 1.2, write false or "No""#,
-            r#"booleans.yaml:2:59-61 wrong-type: the value NO is false in YAML 1.1 and a text in YAML 1.2, write false or "NO""#,
-            r#"booleans.yaml:2:63-66 wrong-type: the value off is false in YAML 1.1 and a text in YAML 1.2, write false or "off""#,
-            r#"booleans.yaml:2:68-71 wrong-type: the value Off is false in YAML 1.1 and a text in YAML 1.2, write false or "Off""#,
-            r#"booleans.yaml:2:73-76 wrong-type: the value OFF is false in YAML 1.1 and a text in YAML 1.2, write false or "OFF""#,
-            r#"numbers.yaml:1:8-12 wrong-type: the value 0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 or "0755""#,
-            r#"numbers.yaml:2:12-16 wrong-type: the value 0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 or "0755""#,
-            r#"numbers.yaml:2:18-22 wrong-type: the value -017 is -15 in YAML 1.1 and -17 in YAML 1.2, write -15 or "-017""#,
-            r#"numbers.yaml:2:24-29 wrong-type: the value +0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 or "+0755""#,
-            r#"numbers.yaml:2:31-36 wrong-type: the value 1_000 is 1000 in YAML 1.1 and a text in YAML 1.2, write 1000 or "1_000""#,
-            r#"numbers.yaml:2:38-43 wrong-type: the value 1_0.5 is 10.5 in YAML 1.1 and a text in YAML 1.2, write 10.5 or "1_0.5""#,
-            r#"numbers.yaml:2:45-50 wrong-type: the value 0b101 is 5 in YAML 1.1 and a text in YAML 1.2, write 5 or "0b101""#,
-            r#"numbers.yaml:2:52-57 wrong-type: the value -0b11 is -3 in YAML 1.1 and a text in YAML 1.2, write -3 or "-0b11""#,
-            r#"numbers.yaml:2:59-64 wrong-type: the value 0x1_F is 31 in YAML 1.1 and a text in YAML 1.2, write 31 or "0x1_F""#,
-            r#"numbers.yaml:2:66-70 wrong-type: the value 0X1F is 31 in YAML 1.1 and a text in YAML 1.2, write 31 or "0X1F""#,
-            r#"numbers.yaml:2:72-77 wrong-type: the value -0x1F is -31 in YAML 1.1 and a text in YAML 1.2, write -31 or "-0x1F""#,
-            r#"numbers.yaml:2:79-81 wrong-type: the value 1_ is 1 in YAML 1.1 and a text in YAML 1.2, write 1 or "1_""#,
-            r#"numbers.yaml:2:83-86 wrong-type: the value 0_7 is 7 in YAML 1.1 and a text in YAML 1.2, write 7 or "0_7""#,
+            r#"setup.yaml:2:3-4 wrong-type: the value is no string, write a text, in quotes when it looks like a number"#,
+            r#"setup.yaml:3:9-10 wrong-type: the value is no string, write a text, in quotes when it looks like a number"#,
         ],
     );
     expect(

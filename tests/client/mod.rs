@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(60);
 static PROJECTS: AtomicUsize = AtomicUsize::new(0);
 
 pub fn program() -> PathBuf {

@@ -8,11 +8,21 @@ Each reader of OpenAPI documents runs every case in this directory and writes it
 documents:
   menu: |
     openapi: 3.0.3
-    components: { schemas: { Menu: { type: object, properties: { title: { type: string } } } } }
+    components:
+      schemas:
+        Menu:
+          type: object
+          properties:
+            title:
+              type: string
 cases:
   - name: a_wrong_key_is_unknown
     files:
-      - { path: menu.yaml, document: menu, schema: Menu, text: "titel: Monday\n" }
+      - path: menu.yaml
+        document: menu
+        schema: Menu
+        text: |
+          titel: Monday
 ```
 
 | Key | Meaning |
@@ -21,6 +31,8 @@ cases:
 | `files` | All files of one project. Names that one file defines are known in every other file of the case |
 | `document` and `schema` | The document and the schema below `components.schemas` that describe the file |
 | `text` | The complete text of the file |
+
+Every YAML text writes each key and each entry of a list in its own line. A `text` uses braces and brackets only when the case tests this style, because users may write the style.
 
 An address in `x-spec-of` or `format: engine` also names an entry of `documents`. A reader gives the message `no engine has the address "ADDRESS"` when `documents` has no such entry. The schema of an engine is always `Spec`.
 
@@ -112,12 +124,15 @@ A reader refuses these forms in every place of a file, also below a free key tha
 | a tag that does not fit its value, such as `!!bool "yes"` or `!!str {}` | `wrong-type` | the message of `wrong-type` for the type of the tag |
 | `!!null` before a value that is not empty | `wrong-type` | `the value x is not empty, remove !!null` |
 | every tag except `!!null`, `!!bool`, `!!int`, `!!float`, `!!str`, `!!map` and `!!seq` | `wrong-type` | `the tag !foo is unknown, remove !foo` |
-| a plain value with another meaning in YAML 1.1 | `wrong-type` | `the value 0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 or "0755"` |
-| | | `the value yes is true in YAML 1.1 and a text in YAML 1.2, write true or "yes"` |
+| a plain value with another meaning in YAML 1.1 | `wrong-type` | `the value 0755 is 493 in YAML 1.1 and 755 in YAML 1.2, write 493 to keep the old meaning or "0755" for a text` |
+| | | `the value yes is true in YAML 1.1 and a text in YAML 1.2, write true to keep the old meaning or "yes" for a text` |
 
 - YAML 1.1 reads `y`, `yes` and `on` as true, and `n`, `no` and `off` as false. The words also count with a large first letter or with only large letters.
 - YAML 1.1 reads a number with a leading 0 as octal, reads `0b` as binary, accepts a sign or a large letter before `0x`, and ignores each `_` after the first digit.
 - A value with the same meaning in both versions stays allowed, such as `007` and `08`.
+- `1:30` and `2026-12-24` stay allowed, although YAML 1.1 reads `1:30` as the number 90 and `2026-12-24` as a date. Both values are texts in YAML 1.2.
+- The number in the message keeps the meaning of a YAML 1.1 reader such as Helm, so `288` replaces `defaultMode: 0440`. The value in quotes is a text, and Kubernetes accepts no text for `defaultMode`.
+- The written keys keep the meaning of `<<` when a key of the own object wins over the same key of the other object.
 - The value of a merge key, and the value of a key that is a map or a list, are not checked for forms.
 - A tag before a key is checked too. A key can have the text `yes` or `0755`.
 - A text or a number with an unfit or unknown tag counts as a text for the schema.

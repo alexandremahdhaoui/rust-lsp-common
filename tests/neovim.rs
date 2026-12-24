@@ -25,9 +25,9 @@ fn neovim_shows_findings_completes_and_jumps() {
     let project = Project::new(&[
         (
             "menu.yaml",
-            "dishes:\n  soup: { minutes: 20 }\n  stew: { hot: true }\n",
+            "dishes:\n  soup:\n    minutes: 20\n  stew:\n    hot: true\n",
         ),
-        ("weeks/one.yaml", "# é🥞\nmonday: { é: 1 }\ncook: Adda\n"),
+        ("weeks/one.yaml", "# é🥞\nmonday:\n  é: 1\ncook: Adda\n"),
         ("other.yaml", "a: [\n"),
         ("empty/nvim/init.lua", ""),
     ]);
@@ -49,11 +49,11 @@ fn neovim_shows_findings_completes_and_jumps() {
     );
     let expected = [
         "2:1-7 the value is no string, write a text, in quotes when it looks like a number",
-        "3:7-11 the guest \"Adda\" is unknown, the guests are Ada, write Ada",
+        "4:7-11 the guest \"Adda\" is unknown, the guests are Ada, write Ada",
         "after the repair: 0",
         "completion: soup stew",
         "completion after a wrong line below: course: Place in the meal, hot: Served hot, minutes: Time to cook the dish",
-        "jump: menu.yaml line 3 column 3",
+        "jump: menu.yaml line 4 column 3",
         "clients of a foreign file: 0",
         "the server ended with 0",
     ];

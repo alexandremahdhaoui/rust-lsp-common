@@ -23,38 +23,66 @@ build:
     engine: forge://generic-builder
     spec:
       command: cargo
-      args: ["fmt", "-p", "rust-lsp-common"]
+      args:
+        - "fmt"
+        - "-p"
+        - "rust-lsp-common"
 
   - name: rust-lsp-common
     src: .
     engine: forge://generic-builder
     spec:
       command: cargo
-      args: ["build", "--release", "-p", "rust-lsp-common", "--all-features"]
+      args:
+        - "build"
+        - "--release"
+        - "-p"
+        - "rust-lsp-common"
+        - "--all-features"
 
 test:
   - name: lint
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["clippy", "-p", "rust-lsp-common", "--all-targets", "--all-features", "--", "-D", "warnings"]
+      args:
+        - "clippy"
+        - "-p"
+        - "rust-lsp-common"
+        - "--all-targets"
+        - "--all-features"
+        - "--"
+        - "-D"
+        - "warnings"
 
   - name: lint-without-server
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["clippy", "-p", "rust-lsp-common", "--", "-D", "warnings"]
+      args:
+        - "clippy"
+        - "-p"
+        - "rust-lsp-common"
+        - "--"
+        - "-D"
+        - "warnings"
 
   - name: format-check
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["fmt", "-p", "rust-lsp-common", "--", "--check"]
+      args:
+        - "fmt"
+        - "-p"
+        - "rust-lsp-common"
+        - "--"
+        - "--check"
 
   - name: no-comment
     runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/no-comment-lint
     spec:
-      languages: [rust]
+      languages:
+        - rust
 
   - name: forge-lint
     runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/forge-lint
@@ -63,10 +91,20 @@ test:
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["test", "-p", "rust-lsp-common", "--all-features"]
+      args:
+        - "test"
+        - "-p"
+        - "rust-lsp-common"
+        - "--all-features"
 
   - name: neovim
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["test", "-p", "rust-lsp-common", "--all-features", "--", "--ignored"]
+      args:
+        - "test"
+        - "-p"
+        - "rust-lsp-common"
+        - "--all-features"
+        - "--"
+        - "--ignored"

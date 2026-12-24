@@ -22,7 +22,7 @@ pub fn meaning_in_yaml_1_1(text: &str) -> Option<String> {
         _ => "a text".to_string(),
     };
     Some(format!(
-        "the value {text} is {old} in YAML 1.1 and {now} in YAML 1.2, write {old} or \"{text}\""
+        "the value {text} is {old} in YAML 1.1 and {now} in YAML 1.2, write {old} to keep the old meaning or \"{text}\" for a text"
     ))
 }
 

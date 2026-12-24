@@ -132,6 +132,27 @@ mod tests {
     }
 
     #[test]
+    fn each_line_has_its_own_units() {
+        let lines = Lines::of("abc\né🥞c\n🥞éc\n");
+        let mut ranges = Ranges::new(Encoding::Utf8, &lines);
+        let mut characters = |line: usize| {
+            let range = ranges.range(Place {
+                line,
+                column: 2,
+                end_column: 3,
+            });
+            (
+                range["start"]["character"].as_u64(),
+                range["end"]["character"].as_u64(),
+            )
+        };
+        assert_eq!(characters(1), (Some(1), Some(2)));
+        assert_eq!(characters(2), (Some(2), Some(6)));
+        assert_eq!(characters(3), (Some(4), Some(6)));
+        assert_eq!(characters(2), (Some(2), Some(6)));
+    }
+
+    #[test]
     fn the_units_of_the_client_become_a_column() {
         let column = |encoding: Encoding, character: u64| {
             encoding

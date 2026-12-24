@@ -44,5 +44,9 @@ name = "protocol"
 required-features = ["server"]
 
 [[test]]
+name = "waiting_messages"
+required-features = ["server"]
+
+[[test]]
 name = "neovim"
 required-features = ["server"]

@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn a_broken_file_keeps_the_values_before_the_broken_place() {
-        let parsed = parse("a: { b: 1 }\nc: { d: 2, e\nf: [ }\n");
+        let parsed = parse("a:\n  b: 1\nc: { d: 2, e\nf: [ }\n");
         assert!(parsed.error.is_some());
         assert_eq!(
             parsed.documents[0]
