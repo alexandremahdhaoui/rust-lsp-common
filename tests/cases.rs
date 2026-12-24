@@ -407,6 +407,22 @@ fn all_parts_of_a_schema_count() {
             r#"b.yaml:1:7-8 pattern: the value "A" does not match the pattern ^[a-z]+$, write a text that matches the pattern"#,
         ],
     );
+    expect(
+        "a_text_must_fit_one_choice_of_every_part",
+        &[
+            r#"wrong.yaml:1:8-10 pattern: the value "cc" does not match the pattern ^a, write a text that matches the pattern"#,
+            r#"wrong.yaml:1:8-10 pattern: the value "cc" does not match the pattern b$, write a text that matches the pattern"#,
+        ],
+    );
+}
+
+#[test]
+fn an_empty_value_needs_the_word_nullable_or_a_schema_without_rules() {
+    expect("an_empty_value_passes_where_a_choice_is_nullable", &[]);
+    expect(
+        "an_empty_value_is_no_allowed_word",
+        &[r#"empty.yaml:1:1-5 unknown-value: the value "" is unknown, the values are x"#],
+    );
 }
 
 #[test]
@@ -505,6 +521,16 @@ fn a_part_of_a_document_that_nobody_checks_is_refused() {
     expect(
         "a_list_of_two_types",
         &["types:8:11-15 document: the value is no string, write a text, in quotes when it looks like a number"],
+    );
+    expect(
+        "a_mapping_that_leads_to_its_own_schema",
+        &[r#"mapping:11:14-18 document: the schema "Menu" refers only to itself, write its type"#],
+    );
+    expect(
+        "an_unknown_word_inside_a_discriminator",
+        &[
+            r#"discriminator:8:9-16 document: the key "unknown" is unknown, the keys are mapping, propertyName"#,
+        ],
     );
     expect(
         "references_in_a_circle",
@@ -879,6 +905,10 @@ fn numbers_compare_without_rounding() {
             r#"a.yaml:2:4-8 bounds: the value 0.12 is too large, the largest value is 0.11, write 0.11 or less"#,
             r#"a.yaml:3:4-5 bounds: the value 1 is too small, the smallest value is .inf, write .inf or more"#,
         ],
+    );
+    expect(
+        "a_tag_can_stand_one_line_above_its_text",
+        &["texts.yaml:2:3-4 wrong-type: the value 5 is no integer, write a number without quotes, such as 1"],
     );
 }
 

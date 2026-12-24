@@ -218,6 +218,9 @@ impl Reader<'_> {
             self.settings(spot, sibling);
             return;
         }
+        if spot.node.is_null() && parts.iter().any(|part| part.nullable) {
+            return;
+        }
         let mut index = from;
         while index < parts.len() {
             let part = parts[index];
@@ -345,8 +348,9 @@ impl Reader<'_> {
     }
 
     fn joined<'d>(&mut self, spot: &Spot, parts: &[&'d Schema], api: &'d OpenApi) {
-        let mut kinds = parts.iter().filter_map(|part| part.kind);
-        if spot.node.is_null() && (kinds.next().is_none() || parts.iter().any(|part| part.nullable))
+        let accepts_empty = |part: &&Schema| part.kind.is_none() && part.allowed.is_empty();
+        if spot.node.is_null()
+            && (parts.iter().all(accepts_empty) || parts.iter().any(|part| part.nullable))
         {
             return;
         }
