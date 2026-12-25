@@ -99,9 +99,10 @@ pub fn quoted(word: &str) -> String {
 }
 
 fn alternatives(allowed: &[&str]) -> String {
-    match allowed {
+    let shown: Vec<String> = allowed.iter().map(|word| without_logins(word)).collect();
+    match shown.as_slice() {
         [first @ .., last] if !first.is_empty() => format!("{} or {last}", first.join(", ")),
-        _ => allowed.concat(),
+        _ => shown.concat(),
     }
 }
 

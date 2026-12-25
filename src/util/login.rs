@@ -20,8 +20,11 @@ use crate::util::pattern::fixed;
 
 const USER_OF_GIT: &str = "git@";
 
-static ADDRESS: LazyLock<Regex> =
-    LazyLock::new(|| fixed(r#"([A-Za-z][A-Za-z0-9+.-]*)://([^\t\n\x0C\r "'<>]+)"#));
+static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
+    fixed(
+        r#"([A-Za-z][A-Za-z0-9+.-]*)://([^\t\n\x0C\r "'<>]*(?:["'<>][^\t\n\x0C\r ]*@[^\t\n\x0C\r "'<>]*)?)"#,
+    )
+});
 static HOST: LazyLock<Regex> =
     LazyLock::new(|| fixed(r"^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]*)(:[0-9]*)?$"));
 static COMPLETE_HOST: LazyLock<Regex> = LazyLock::new(|| {
@@ -38,7 +41,8 @@ fn without_login<'a>(scheme: &str, rest: &'a str) -> &'a str {
     if scheme == "file" && rest.starts_with('/') {
         return rest;
     }
-    let kept = &rest[end_of_login(rest)..];
+    let is_engine = scheme == "forge" || scheme == "alias";
+    let kept = &rest[end_of_login(rest, is_engine)..];
     if scheme == "alias" {
         return kept;
     }
@@ -51,9 +55,9 @@ fn without_login<'a>(scheme: &str, rest: &'a str) -> &'a str {
     }
 }
 
-fn end_of_login(rest: &str) -> usize {
+fn end_of_login(rest: &str, is_engine: bool) -> usize {
     if let Some(remote) = rest.strip_prefix(USER_OF_GIT) {
-        return match end_of_login(&remote.replacen(':', "/", 1)) {
+        return match end_of_login(&remote.replacen(':', "/", 1), true) {
             0 => 0,
             end => USER_OF_GIT.len() + end,
         };
@@ -68,7 +72,7 @@ fn end_of_login(rest: &str) -> usize {
         return 0;
     };
     let (address, version) = (&scope[..at], &scope[at + 1..]);
-    if !may_be_version(address, version) {
+    if !may_be_version(address, version, is_engine) {
         return at + 1;
     }
     let inner = after_last_at(address);
@@ -83,20 +87,22 @@ fn end_of_login(rest: &str) -> usize {
     }
 }
 
-fn may_be_version(address: &str, version: &str) -> bool {
+fn may_be_version(address: &str, version: &str, is_engine: bool) -> bool {
     let start = before(version, &['/']);
     let is_numbered =
         start.starts_with('v') && start[1..].starts_with(|next: char| next.is_ascii_digit());
     let starts_like_a_version = is_numbered || !COMPLETE_HOST.is_match(start);
     let has_path = address.contains('/');
+    let host = before(address, &['/']);
+    let is_behind_a_repository = has_path && COMPLETE_HOST.is_match(&host[after_last_at(host)..]);
     if version.contains(':') {
         return false;
     }
     if version.contains('/') {
-        let host = before(address, &['/']);
-        return has_path
-            && starts_like_a_version
-            && COMPLETE_HOST.is_match(&host[after_last_at(host)..]);
+        return is_behind_a_repository && starts_like_a_version;
+    }
+    if !is_engine {
+        return is_behind_a_repository;
     }
     has_path || starts_like_a_version
 }

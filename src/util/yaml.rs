@@ -20,6 +20,7 @@ use crate::types::document::Place;
 use crate::types::node::{plain_kind, Body, Node, PlainKind, Refusal};
 use crate::types::schema::Kind;
 use crate::util::lines::Lines;
+use crate::util::login::without_logins;
 use crate::util::{forms, wording};
 
 const DEEPEST_NODE: usize = 128;
@@ -271,7 +272,7 @@ fn tagged(mut node: Node, tag: Option<&Tag>) -> Node {
                 Some(name) => format!("!!{name}"),
                 None => format!("{}{}", tag.handle(), tag.suffix()),
             };
-            format!("unsupported tag {tag}")
+            format!("unsupported tag {}", without_logins(&tag))
         }
     };
     node.refusal = Some(Refusal {

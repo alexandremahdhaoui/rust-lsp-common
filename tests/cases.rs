@@ -481,7 +481,7 @@ fn an_engine_describes_its_own_settings() {
 #[test]
 fn no_message_shows_a_login_and_an_address_without_a_login_stays_complete() {
     let hidden = lines("no_message_shows_the_login_of_an_address");
-    assert_eq!(hidden.len(), 28);
+    assert_eq!(hidden.len(), 34);
     for line in &hidden {
         assert!(!line.contains("SEC"), "{line}");
     }
@@ -492,12 +492,25 @@ fn no_message_shows_a_login_and_an_address_without_a_login_stays_complete() {
     assert_eq!(
         hidden[23..],
         [
+            "numbers.yaml:24:3-30 wrong-type: expected an integer but found redis://redis",
+            "numbers.yaml:25:3-27 wrong-type: expected an integer but found https://gitserver",
+            "numbers.yaml:26:3-36 wrong-type: expected an integer but found https://gitserver",
+            "numbers.yaml:27:3-36 wrong-type: expected an integer but found https://evil.com/x",
+            "numbers.yaml:28:3-36 wrong-type: expected an integer but found https://evil.com/x",
+            r#"numbers.yaml:29:3-29 wrong-type: expected an integer but found "alias://*#//!.@)""#,
             r#"places.yaml:1:10-41 unknown-value: unknown value "https://b.example/x", expected https://a.example"#,
             r#"places.yaml:2:7-38 pattern: "https://b.example/x" does not match the pattern ^/"#,
             r#"places.yaml:3:8-39 unknown-name: unknown place "https://b.example/x", no place is defined"#,
             r#"places.yaml:4:9-42 wrong-type: expected an integer but found "https://b.example/x""#,
             r#"places.yaml:5:1-32 unknown-key: unknown key "https://b.example/x", expected allowed, path, place or quoted"#,
         ]
+    );
+    expect(
+        "no_message_shows_the_login_of_a_name_or_a_tag",
+        &[
+            r#"names.yaml:4:7-8 unknown-name: unknown place "q", expected b or https://evil.com/x"#,
+            "tag.yaml:3:41-42 wrong-type: unsupported tag https://evil.com/x",
+        ],
     );
     expect(
         "a_message_shows_an_address_without_a_login_as_written",
@@ -512,6 +525,9 @@ fn no_message_shows_a_login_and_an_address_without_a_login_stays_complete() {
             "numbers.yaml:8:3-23 wrong-type: expected an integer but found file:///home/ada/a@b",
             "numbers.yaml:9:3-15 wrong-type: expected an integer but found alias://both",
             "numbers.yaml:10:3-18 wrong-type: expected an integer but found ada@example.com",
+            "numbers.yaml:11:3-30 wrong-type: expected an integer but found https://evil.com/a/b@v1.0.0",
+            "numbers.yaml:12:3-37 wrong-type: expected an integer but found ssh://git@gitserver/a/b.git@v1.0.0",
+            r#"numbers.yaml:13:3-50 wrong-type: expected an integer but found "'https://evil.com/a' and 'https://evil.com/b'""#,
         ],
     );
 }
