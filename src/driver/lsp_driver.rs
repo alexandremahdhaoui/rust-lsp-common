@@ -14,6 +14,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Component, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -163,7 +164,9 @@ impl LspDriver {
                 })
                 .ok()
         };
-        let mut findings = self.controller.check_project(root, &names)?;
+        let mut findings = self
+            .controller
+            .check_project(&start_directory(root), &names)?;
         findings.append(&mut of_tool.borrow_mut());
         findings.sort();
         findings.dedup();
@@ -833,6 +836,15 @@ fn paths_of(folders: &Value) -> Vec<String> {
 fn root_of(uri: &Value) -> Option<String> {
     let path = path_of(uri.as_str()?)?;
     Some(path.trim_end_matches('/').to_string())
+}
+
+fn start_directory(written: &str) -> String {
+    let mut path = std::path::absolute(written).unwrap_or_else(|_| written.into());
+    if path.components().any(|part| part == Component::ParentDir) {
+        path = path.canonicalize().unwrap_or(path);
+    }
+    let without_slash_at_the_end: PathBuf = path.components().collect();
+    without_slash_at_the_end.to_string_lossy().into_owned()
 }
 
 fn shown_in(path: &str, finding: Finding) -> Finding {

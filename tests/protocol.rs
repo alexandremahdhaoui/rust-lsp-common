@@ -612,7 +612,29 @@ fn two_stars_also_stand_for_the_directories_above_the_root() {
         "{}:1:1: warning: caviar has no price\n",
         project.path("stall/goods.yaml")
     );
-    assert_eq!(printed_by_check(&project.path("stall")), (found, Some(0)));
+    assert_eq!(
+        printed_by_check(&project.path("stall")),
+        (found.clone(), Some(0))
+    );
+
+    let stall = project.path("stall");
+    for spelling in [
+        &format!("{stall}/"),
+        &format!("{stall}//"),
+        &format!("{stall}/."),
+        &format!("{stall}/north/.."),
+        "..",
+        "../",
+        "./..",
+        "../../stall",
+    ] {
+        let output = std::process::Command::new(client::program())
+            .args(["check", spelling])
+            .current_dir(project.path("stall/north"))
+            .output()
+            .expect("starting the example menu");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), found, "{spelling}");
+    }
 
     let mut client = Client::start_with_roots(&project, &json!(["utf-8"]), &["stall"]);
     client.open("stall/goods.yaml", "caviar\n");
