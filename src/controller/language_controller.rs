@@ -20,9 +20,9 @@ use thiserror::Error;
 use crate::controller::completion::candidates;
 use crate::controller::names::{names_of, unknown_names};
 use crate::controller::reader::{read, Reading};
-use crate::port::{DocumentError, Documents, ProjectFiles, ProjectFilesError};
+use crate::port::{DocumentError, Documents, FoundFiles, ProjectFiles, ProjectFilesError};
 use crate::types::document::{
-    DescribedBy, Document, FileKind, Finding, Name, Offer, Place, Position, Target,
+    DescribedBy, Document, FileKind, Finding, Name, Offer, Place, Position, Severity, Target,
 };
 use crate::types::node::Node;
 use crate::util::carry::Carry;
@@ -117,6 +117,26 @@ struct FileReading {
 struct Project {
     files: Vec<FileReading>,
     refused: Vec<Finding>,
+    unread_directories: Vec<ProjectFilesError>,
+}
+
+fn unread_files(root: &str, source: ProjectFilesError) -> LanguageError {
+    LanguageError::Files {
+        root: root.to_string(),
+        source,
+    }
+}
+
+fn unread_directory(unread: &ProjectFilesError) -> Finding {
+    Finding {
+        severity: Severity::Warning,
+        ..Finding::error(
+            &unread.path,
+            Place::START,
+            "unread-directory",
+            format!("cannot read this directory: {}", unread.source),
+        )
+    }
 }
 
 impl LanguageControllerImpl {
@@ -192,18 +212,19 @@ impl LanguageControllerImpl {
             .collect()
     }
 
-    fn saved(&self, root: &str, patterns: &[&str]) -> Result<Vec<Document>, LanguageError> {
+    fn saved(&self, root: &str, patterns: &[&str]) -> Result<FoundFiles, LanguageError> {
         self.files
             .files(root, patterns)
-            .map_err(|source| LanguageError::Files {
-                root: root.to_string(),
-                source,
-            })
+            .map_err(|source| unread_files(root, source))
     }
 
     fn project(&self, root: &str) -> Result<Project, LanguageError> {
         let described = self.kinds.iter().filter(|kind| kind.described_by.is_some());
-        self.project_with_names(root, described, &|_, _| None)
+        let mut project = self.project_with_names(root, described, &|_, _| None)?;
+        match project.unread_directories.pop() {
+            Some(source) => Err(unread_files(root, source)),
+            None => Ok(project),
+        }
     }
 
     fn project_with_names<'a>(
@@ -221,8 +242,10 @@ impl LanguageControllerImpl {
         let mut project = Project {
             files: Vec::new(),
             refused: Vec::new(),
+            unread_directories: saved.unread_directories,
         };
         for document in saved
+            .documents
             .into_iter()
             .filter(|document| !open.contains_key(&document.path))
             .collect::<Vec<_>>()
@@ -376,6 +399,7 @@ impl LanguageController for LanguageControllerImpl {
         let (root, name) = path.rsplit_once('/').unwrap_or(("", path));
         let saved = self.saved(root, &[name])?;
         Ok(saved
+            .documents
             .into_iter()
             .find(|document| document.path == path)
             .map(|document| document.text))
@@ -399,6 +423,7 @@ impl LanguageController for LanguageControllerImpl {
                 .flat_map(|file| project.findings(file))
                 .collect();
         }
+        findings.extend(project.unread_directories.iter().map(unread_directory));
         findings.sort();
         findings.dedup();
         Ok(findings)

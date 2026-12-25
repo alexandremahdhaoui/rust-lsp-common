@@ -18,7 +18,9 @@ use std::time::Duration;
 use lsp_server::{Connection, Message, Notification, Request};
 use rust_lsp_common::controller::LanguageControllerImpl;
 use rust_lsp_common::driver::{CallError, ControllerCalls, LspDriver};
-use rust_lsp_common::port::{DocumentError, Documents, ProjectFiles, ProjectFilesError};
+use rust_lsp_common::port::{
+    DocumentError, Documents, FoundFiles, ProjectFiles, ProjectFilesError,
+};
 use rust_lsp_common::types::document::{Document, FileKind, Name};
 use rust_lsp_common::types::schema::OpenApi;
 use serde_json::{json, Value};
@@ -28,8 +30,8 @@ const LONGER_THAN_THE_DELAY_OF_A_REPORT: Duration = Duration::from_millis(60);
 struct NoFiles;
 
 impl ProjectFiles for NoFiles {
-    fn files(&self, _root: &str, _patterns: &[&str]) -> Result<Vec<Document>, ProjectFilesError> {
-        Ok(Vec::new())
+    fn files(&self, _root: &str, _patterns: &[&str]) -> Result<FoundFiles, ProjectFilesError> {
+        Ok(FoundFiles::default())
     }
 }
 

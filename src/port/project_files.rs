@@ -24,6 +24,21 @@ pub struct ProjectFilesError {
     pub source: std::io::Error,
 }
 
+#[derive(Debug, Default)]
+pub struct FoundFiles {
+    pub documents: Vec<Document>,
+    pub unread_directories: Vec<ProjectFilesError>,
+}
+
+impl From<Vec<Document>> for FoundFiles {
+    fn from(documents: Vec<Document>) -> Self {
+        Self {
+            documents,
+            unread_directories: Vec::new(),
+        }
+    }
+}
+
 pub trait ProjectFiles: Send + Sync {
-    fn files(&self, root: &str, patterns: &[&str]) -> Result<Vec<Document>, ProjectFilesError>;
+    fn files(&self, root: &str, patterns: &[&str]) -> Result<FoundFiles, ProjectFilesError>;
 }

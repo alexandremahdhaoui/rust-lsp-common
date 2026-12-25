@@ -573,21 +573,53 @@ fn two_stars_find_a_file_in_every_directory() {
     client.end();
 }
 
+fn set_mode(path: &str, mode: u32) {
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode))
+        .expect("changing the permissions");
+}
+
 #[test]
 fn the_server_reads_no_file_that_no_document_describes() {
     let project = Project::new(&[("locked/shop.yaml", "")]);
-    let locked = project.path("locked");
-    let lock = |mode| {
-        std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(mode))
-            .expect("changing the permissions");
-    };
-    lock(0o000);
+    set_mode(&project.path("locked"), 0o000);
     let mut client = Client::start(&project, &json!(["utf-8"]));
     client.open("shop.yaml", "bread\n");
     let messages = client.messages("shop.yaml");
-    lock(0o755);
+    set_mode(&project.path("locked"), 0o755);
     assert_eq!(messages, Vec::<String>::new());
     client.end();
+}
+
+#[test]
+fn a_directory_that_cannot_be_read_is_a_warning_and_the_rest_is_checked() {
+    let project = Project::new(&[
+        ("a/shop.yaml", "caviar\n"),
+        ("locked/shop.yaml", ""),
+        ("z/shop.yaml", "caviar\n"),
+    ]);
+    let check = |locked: &str| {
+        set_mode(&project.path(locked), 0o000);
+        let output = std::process::Command::new(client::program())
+            .args(["check", &project.path("")])
+            .output()
+            .expect("starting the example menu");
+        set_mode(&project.path(locked), 0o755);
+        (
+            String::from_utf8_lossy(&output.stdout).to_string(),
+            output.status.code(),
+        )
+    };
+    let lines = [
+        ("a/shop.yaml", "caviar has no price"),
+        (
+            "locked",
+            "cannot read this directory: Permission denied (os error 13)",
+        ),
+        ("z/shop.yaml", "caviar has no price"),
+    ]
+    .map(|(path, message)| format!("{}:1:1: warning: {message}\n", project.path(path)));
+    assert_eq!(check("locked"), (lines.concat(), Some(0)));
+    assert_eq!(check(""), (String::new(), Some(1)));
 }
 
 #[test]

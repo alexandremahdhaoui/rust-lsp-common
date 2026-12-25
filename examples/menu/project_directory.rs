@@ -17,21 +17,28 @@ use std::fs::DirEntry;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use rust_lsp_common::port::{ProjectFiles, ProjectFilesError};
+use rust_lsp_common::port::{FoundFiles, ProjectFiles, ProjectFilesError};
 use rust_lsp_common::types::document::Document;
 use rust_lsp_common::util::glob;
 
 pub struct ProjectDirectory;
 
 impl ProjectFiles for ProjectDirectory {
-    fn files(&self, root: &str, patterns: &[&str]) -> Result<Vec<Document>, ProjectFilesError> {
+    fn files(&self, root: &str, patterns: &[&str]) -> Result<FoundFiles, ProjectFilesError> {
+        let root = PathBuf::from(format!("{root}/"));
+        let mut search = Search::default();
         let mut paths = BTreeSet::new();
         for pattern in patterns {
-            let mut found = vec![PathBuf::from(format!("{root}/"))];
+            let mut found = vec![root.clone()];
             for name in pattern.split('/') {
-                found = below(&found, name)?;
+                found = search.below(found, name);
             }
             paths.extend(found);
+        }
+        let mut unread_directories = search.unread_directories;
+        let is_root = |unread: &ProjectFilesError| Path::new(&unread.path) == root;
+        if let Some(at) = unread_directories.iter().position(is_root) {
+            return Err(unread_directories.swap_remove(at));
         }
         let mut documents = Vec::new();
         for path in paths.iter().filter(|path| path.is_file()) {
@@ -41,73 +48,71 @@ impl ProjectFiles for ProjectDirectory {
                 text: String::from_utf8_lossy(&text).into_owned(),
             });
         }
-        Ok(documents)
+        Ok(FoundFiles {
+            documents,
+            unread_directories,
+        })
     }
 }
 
-fn below(directories: &[PathBuf], pattern: &str) -> Result<Vec<PathBuf>, ProjectFilesError> {
-    if !pattern.contains('*') {
-        return Ok(directories
+#[derive(Default)]
+struct Search {
+    unread_directories: Vec<ProjectFilesError>,
+}
+
+impl Search {
+    fn below(&mut self, directories: Vec<PathBuf>, pattern: &str) -> Vec<PathBuf> {
+        if pattern == "**" {
+            return self.with_subdirectories(directories);
+        }
+        if !pattern.contains('*') {
+            return directories
+                .iter()
+                .map(|directory| directory.join(pattern))
+                .filter(|path| path.exists())
+                .collect();
+        }
+        directories
             .iter()
-            .map(|directory| directory.join(pattern))
-            .filter(|path| path.exists())
-            .collect());
+            .flat_map(|directory| self.entries(directory))
+            .filter(|entry| glob::matches_name(pattern, &entry.file_name().to_string_lossy()))
+            .map(|entry| entry.path())
+            .collect()
     }
-    if pattern == "**" {
-        return with_subdirectories(directories);
-    }
-    let mut found = Vec::new();
-    for directory in directories {
-        for entry in entries(directory)? {
-            if glob::matches_name(pattern, &entry.file_name().to_string_lossy()) {
-                found.push(entry.path());
-            }
+
+    fn with_subdirectories(&mut self, mut directories: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        while let Some(directory) = directories.pop() {
+            let entries = self.entries(&directory);
+            directories.extend(
+                entries
+                    .iter()
+                    .filter(|entry| is_searched(entry))
+                    .map(DirEntry::path),
+            );
+            found.push(directory);
         }
+        found
     }
-    Ok(found)
-}
 
-fn with_subdirectories(directories: &[PathBuf]) -> Result<Vec<PathBuf>, ProjectFilesError> {
-    let mut found = Vec::new();
-    let mut unread = directories.to_vec();
-    while let Some(directory) = unread.pop() {
-        for entry in entries(&directory)? {
-            let kind = entry
-                .file_type()
-                .map_err(|source| error(&entry.path(), source))?;
-            if kind.is_dir() && !is_hidden(&entry) && !is_cache(&entry.path()) {
-                unread.push(entry.path());
-            }
-        }
-        found.push(directory);
-    }
-    Ok(found)
-}
-
-fn is_hidden(entry: &DirEntry) -> bool {
-    entry.file_name().to_string_lossy().starts_with('.')
-}
-
-fn is_cache(directory: &Path) -> bool {
-    directory.join("CACHEDIR.TAG").exists()
-}
-
-fn entries(directory: &Path) -> Result<Vec<DirEntry>, ProjectFilesError> {
-    let entries = match std::fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(source)
-            if matches!(
+    fn entries(&mut self, directory: &Path) -> Vec<DirEntry> {
+        let entries = std::fs::read_dir(directory).and_then(Iterator::collect);
+        entries.unwrap_or_else(|source: std::io::Error| {
+            if !matches!(
                 source.kind(),
                 ErrorKind::NotFound | ErrorKind::NotADirectory
-            ) =>
-        {
-            return Ok(Vec::new())
-        }
-        Err(source) => return Err(error(directory, source)),
-    };
-    entries
-        .collect::<Result<_, _>>()
-        .map_err(|source| error(directory, source))
+            ) {
+                self.unread_directories.push(error(directory, source));
+            }
+            Vec::new()
+        })
+    }
+}
+
+fn is_searched(entry: &DirEntry) -> bool {
+    entry.file_type().is_ok_and(|kind| kind.is_dir())
+        && !entry.file_name().to_string_lossy().starts_with('.')
+        && !entry.path().join("CACHEDIR.TAG").exists()
 }
 
 fn error(path: &Path, source: std::io::Error) -> ProjectFilesError {

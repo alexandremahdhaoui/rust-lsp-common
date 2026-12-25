@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 pub use embedded_documents::EmbeddedDocuments;
 use rust_lsp_common::controller::{LanguageController, LanguageControllerImpl};
-use rust_lsp_common::port::{ProjectFiles, ProjectFilesError};
+use rust_lsp_common::port::{FoundFiles, ProjectFiles, ProjectFilesError};
 use rust_lsp_common::types::document::{DescribedBy, Document, FileKind, Finding};
 use rust_lsp_common::types::node::Node;
 use rust_lsp_common::util::yaml;
@@ -29,8 +29,8 @@ use rust_lsp_common::util::yaml;
 pub struct CaseFiles(pub Vec<Document>);
 
 impl ProjectFiles for CaseFiles {
-    fn files(&self, _root: &str, _patterns: &[&str]) -> Result<Vec<Document>, ProjectFilesError> {
-        Ok(self.0.clone())
+    fn files(&self, _root: &str, _patterns: &[&str]) -> Result<FoundFiles, ProjectFilesError> {
+        Ok(self.0.clone().into())
     }
 }
 

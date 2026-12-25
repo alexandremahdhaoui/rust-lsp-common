@@ -16,4 +16,4 @@ mod documents;
 mod project_files;
 
 pub use documents::{DocumentError, Documents};
-pub use project_files::{ProjectFiles, ProjectFilesError};
+pub use project_files::{FoundFiles, ProjectFiles, ProjectFilesError};
