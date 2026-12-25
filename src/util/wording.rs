@@ -51,7 +51,7 @@ pub fn nothing_defined(what: &str, word: &str) -> String {
 }
 
 pub fn or_defined_in(message: &str, unread: &str, path: &str) -> String {
-    format!("{message}, or it is defined in a {unread} that cannot be read: {path}")
+    format!("{message}, or it may be defined in a {unread} that cannot be read: {path}")
 }
 
 pub fn duplicate_key(name: &str) -> String {

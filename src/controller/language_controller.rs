@@ -430,7 +430,10 @@ impl LanguageController for LanguageControllerImpl {
             return Ok(Some(open.text.clone()));
         }
         let (root, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let saved = self.saved(root, &[name])?;
+        let mut saved = self.saved(root, &[name])?;
+        if let Some(source) = saved.unread_files.pop() {
+            return Err(unread_files(root, source));
+        }
         Ok(saved
             .documents
             .into_iter()
@@ -523,5 +526,41 @@ impl LanguageController for LanguageControllerImpl {
         let defined = project.defined(of_tool).into_iter();
         let same = defined.filter(|name| name.set == place.set && name.name == place.name);
         Ok(same.map(|name| name.target.clone()).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::schema::OpenApi;
+
+    struct LockedFile;
+
+    impl ProjectFiles for LockedFile {
+        fn files(&self, root: &str, patterns: &[&str]) -> Result<FoundFiles, ProjectFilesError> {
+            Ok(FoundFiles {
+                unread_files: vec![ProjectFilesError {
+                    path: format!("{root}/{}", patterns[0]),
+                    source: std::io::ErrorKind::PermissionDenied.into(),
+                }],
+                ..FoundFiles::default()
+            })
+        }
+    }
+
+    impl Documents for LockedFile {
+        fn describe(&self, address: &str, _path: &str) -> Result<Arc<OpenApi>, DocumentError> {
+            Err(DocumentError::Unknown(address.to_string()))
+        }
+    }
+
+    #[test]
+    fn the_text_of_a_file_that_cannot_be_read_is_an_error() {
+        let controller =
+            LanguageControllerImpl::new(Vec::new(), Arc::new(LockedFile), Arc::new(LockedFile));
+        let Err(LanguageError::Files { source, .. }) = controller.text("/home/ada/guests") else {
+            panic!("the text of a locked file is no error");
+        };
+        assert_eq!(source.path, "/home/ada/guests");
     }
 }

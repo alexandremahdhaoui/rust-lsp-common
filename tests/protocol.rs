@@ -629,7 +629,7 @@ fn a_directory_that_cannot_be_read_is_a_warning_and_the_rest_is_checked() {
             output.contains(&format!("weeks/one.yaml:1:9: warning: {unknown}")),
             "{output}"
         );
-        let hint = ", or it is defined in a directory that cannot be read: ".to_string();
+        let hint = ", or it may be defined in a directory that cannot be read: ".to_string();
         let end = hint + &lines(&["locked", &caviar[1]]);
         assert!(output.ends_with(&end), "{output}");
         assert_eq!((output.lines().count(), code), (4, Some(0)), "{mode:o}");
@@ -676,7 +676,7 @@ fn a_file_that_cannot_be_read_is_an_error_and_the_rest_is_checked() {
         assert!(line.starts_with(expected.as_str()), "{text}");
     }
     let unread = project.path("a/shop.yaml");
-    let hint = format!(", or it is defined in a file that cannot be read: {unread}");
+    let hint = format!(", or it may be defined in a file that cannot be read: {unread}");
     assert!(lines[2].ends_with(&hint), "{text}");
     assert_eq!(output.status.code(), Some(1));
 }
