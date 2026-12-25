@@ -48,8 +48,8 @@ fn neovim_shows_findings_completes_and_jumps() {
         String::from_utf8_lossy(&output.stderr)
     );
     let expected = [
-        "2:1-7 the value is no string, write a text, in quotes when it looks like a number",
-        "4:7-11 the guest \"Adda\" is unknown, the guests are Ada, write Ada",
+        "2:1-7 expected a string but found an object",
+        "4:7-11 unknown guest \"Adda\", did you mean \"Ada\"?",
         "after the repair: 0",
         "completion: soup stew",
         "completion after a wrong line below: course: Place in the meal, hot: Served hot, minutes: Time to cook the dish",

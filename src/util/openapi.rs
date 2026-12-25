@@ -93,7 +93,7 @@ impl Reader<'_> {
     }
 
     fn refuse_kind(&mut self, value: &Value, kind: Kind) {
-        let message = wording::wrong_type(value.node.text_in_one_line(), kind);
+        let message = wording::wrong_type(value.node, kind);
         self.refuse(value.place(), message);
     }
 
@@ -106,7 +106,7 @@ impl Reader<'_> {
                 let name = wording::quoted(&link.from);
                 self.refuse(
                     link.place,
-                    format!("the schema {name} refers only to itself, write its type"),
+                    format!("schema {name} only refers to itself, add a type"),
                 );
             }
         }
@@ -184,10 +184,7 @@ impl Reader<'_> {
             "x-spec-of" => schema.spec_of = self.text(value),
             _ if word.starts_with("x-") || IGNORED_WORDS.contains(&word) => {}
             _ => {
-                let message = format!(
-                    "no reader checks the word {}, remove {word}",
-                    wording::quoted(word)
-                );
+                let message = format!("unsupported keyword {}", wording::quoted(word));
                 self.refuse(value.key.first_place().unwrap_or(Place::START), message);
             }
         }
@@ -261,7 +258,7 @@ impl Reader<'_> {
         pattern::read(&written)
             .map_err(|refused| {
                 let message = format!(
-                    "the pattern {} is refused at character {}, {}",
+                    "invalid pattern {} at character {}, {}",
                     wording::quoted(&written),
                     refused.character,
                     refused.reason
@@ -349,7 +346,12 @@ impl Reader<'_> {
             _ => None,
         };
         if count.is_none() {
-            self.refuse_kind(value, Kind::Integer);
+            let found = wording::found(value.node);
+            let message = format!(
+                "expected an integer from 0 to {} but found {found}",
+                i64::MAX
+            );
+            self.refuse(value.place(), message);
         }
         count
     }

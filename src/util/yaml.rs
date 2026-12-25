@@ -82,7 +82,7 @@ impl Tree {
             match event {
                 Event::DocumentStart { explicit, .. } => {
                     if !explicit && !is_first {
-                        let message = "write --- before the text of the next document";
+                        let message = "missing --- before the next document";
                         return Err(refused(message.to_string()));
                     }
                     is_first = false;
@@ -106,7 +106,7 @@ impl Tree {
                     let node = scalar(value.into_owned(), &style, &span);
                     let is_empty = matches!(&node.body, Body::Plain(text, _) if text.is_empty());
                     if is_empty && tag.is_none() && self.expects_key() {
-                        let message = "the key has no text, write a key before the colon";
+                        let message = "missing key before the colon";
                         return Err(refused(message.to_string()));
                     }
                     self.add(tagged(node, tag.as_deref()), anchor_id);
@@ -127,7 +127,7 @@ impl Tree {
     fn start(&mut self, node: Node, anchor: usize) -> Result<(), String> {
         if self.open.len() == DEEPEST_NODE {
             return Err(format!(
-                "the value stands deeper than {DEEPEST_NODE} levels"
+                "objects and lists are nested too deeply, the maximum is {DEEPEST_NODE} levels"
             ));
         }
         self.open.push(Open {
@@ -165,13 +165,13 @@ impl Tree {
 
     fn copy(&mut self, anchor: usize) -> Result<(), String> {
         let Some(mut node) = self.anchors.get(&anchor).cloned() else {
-            return Err("the alias stands inside the value that it names".to_string());
+            return Err("an alias cannot be used inside its own value".to_string());
         };
         self.copied += size(&node);
         node.refusal = None;
         if self.copied > MOST_COPIED_NODES {
             return Err(format!(
-                "the aliases of the file copy more than {MOST_COPIED_NODES} values"
+                "the aliases in this file expand to more than {MOST_COPIED_NODES} values"
             ));
         }
         self.add(node, 0);
@@ -229,8 +229,8 @@ fn tagged(mut node: Node, tag: Option<&Tag>) -> Node {
         });
         return node;
     };
-    let written = node.text().map(str::to_string);
-    let fitting = written.clone().and_then(|text| {
+    node.has_tag = true;
+    let fitting = node.text().map(str::to_string).and_then(|text| {
         let kind = plain_kind(&text);
         match (tag.core_suffix()?, kind) {
             ("str", _) => Some(Body::Quoted(text)),
@@ -259,26 +259,29 @@ fn tagged(mut node: Node, tag: Option<&Tag>) -> Node {
         _ => None,
     };
     let message = match (expected, tag.core_suffix()) {
-        (Some(kind), _) => wording::wrong_type(node.text_in_one_line(), kind),
+        (Some(kind), _) => wording::wrong_type(&node, kind),
         (None, Some(_)) => {
-            let value = wording::value(node.text_in_one_line());
-            format!("{value} is not empty, remove !!null")
+            format!(
+                "expected no value after !!null but found {}",
+                wording::found(&node)
+            )
         }
         (None, None) => {
             let tag = match tag.suffix_in_namespace("tag:yaml.org,2002:") {
                 Some(name) => format!("!!{name}"),
                 None => format!("{}{}", tag.handle(), tag.suffix()),
             };
-            format!("the tag {tag} is unknown, remove {tag}")
+            format!("unsupported tag {tag}")
         }
     };
     node.refusal = Some(Refusal {
         message,
         is_about_tag: true,
     });
-    if let Some(text) = written {
-        node.body = Body::Quoted(text);
-    }
+    node.body = match node.body {
+        Body::Plain(text, kind) if kind != PlainKind::Text => Body::Quoted(text),
+        body => body,
+    };
     node
 }
 
@@ -289,7 +292,7 @@ fn old_line_break(text: &str) -> Option<SyntaxError> {
     let before = lines.line(lines.count()).trim_start_matches('\u{feff}');
     let code = format!("{:04X}", u32::from(text[at..].chars().next()?));
     let message = format!(
-        "the character U+{code} ends a line in YAML 1.1 and not in YAML 1.2, remove it or write \"\\u{code}\" in double quotes"
+        "the character U+{code} is a line break in YAML 1.1 but not in YAML 1.2, remove it or write \"\\u{code}\" in double quotes"
     );
     Some(syntax_error(lines.count(), before.chars().count(), message))
 }
@@ -317,7 +320,7 @@ mod tests {
             text += &format!("a{level}: &a{level} [{}]\n", vec![below; 9].join(", "));
         }
         let error = parse(&text).error.expect("the copies end with an error");
-        assert!(error.message.contains("copy more than"), "{error:?}");
+        assert!(error.message.contains("expand to more than"), "{error:?}");
     }
 
     #[test]

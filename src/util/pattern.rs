@@ -77,7 +77,7 @@ fn refused(at: usize, reason: impl Into<String>) -> Refused {
 fn too_long(at: usize) -> Refused {
     refused(
         at,
-        format!("the pattern stands for more than {MOST_CHARACTERS} characters"),
+        format!("the pattern expands to more than {MOST_CHARACTERS} characters"),
     )
 }
 
@@ -92,7 +92,7 @@ impl Reader {
 
     fn escape_of(&self, at: usize) -> Refused {
         let letter = self.letters[at];
-        refused(at, format!("write \\{letter} for the character {letter}"))
+        refused(at, format!("escape {letter} as \\{letter}"))
     }
 
     fn branches(&mut self, depth: usize) -> Result<usize, Refused> {
@@ -127,7 +127,7 @@ impl Reader {
     fn repetition(&mut self, mark: char, has_value: bool) -> Result<usize, Refused> {
         if mark != '{' {
             if !has_value {
-                let reason = format!("the repetition {mark} has nothing to repeat");
+                let reason = format!("{mark} has nothing to repeat");
                 return Err(refused(self.at, reason));
             }
             self.at += 1;
@@ -138,7 +138,7 @@ impl Reader {
         let Some(found) = REPETITION.captures(&rest).filter(|_| has_value) else {
             return Err(refused(
                 self.at,
-                r"write \{ for the character {, or {2}, {2,} or {2,5} behind a character for a repetition",
+                r"escape { as \{, or write a repetition such as a{2}, a{2,} or a{2,5}",
             ));
         };
         let least = &found[1];
@@ -149,7 +149,7 @@ impl Reader {
         let from: usize = least.parse().unwrap_or_default();
         let to: usize = most.parse().unwrap_or_default();
         if to < from {
-            let reason = format!("the repetition {} ends before it starts", &found[0]);
+            let reason = format!("the maximum in {} is below the minimum", &found[0]);
             return Err(refused(self.at, reason));
         }
         self.at += found[0].len();
@@ -185,16 +185,20 @@ impl Reader {
             found.get(0).map_or("(", |written| written.as_str())
         });
         if written == "(" && self.next(1) == Some('?') {
-            return Err(refused(start, "write (, (?: or (?P<name> for a group"));
+            return Err(refused(
+                start,
+                "a group must start with (, (?: or (?P<name>",
+            ));
         }
         if depth == DEEPEST_GROUP {
-            let reason = format!("the groups stand deeper than {DEEPEST_GROUP} levels");
+            let reason =
+                format!("groups are nested too deeply, the maximum is {DEEPEST_GROUP} levels");
             return Err(refused(start, reason));
         }
         if let Some(name) = found.as_ref().and_then(|found| found.get(1)) {
             let name = name.as_str().to_string();
             if self.names.contains(&name) {
-                let reason = format!("the group name {name} stands twice");
+                let reason = format!("duplicate group name \"{name}\"");
                 return Err(refused(start, reason));
             }
             self.names.push(name);
@@ -203,7 +207,7 @@ impl Reader {
         self.translated.push_str("(?:");
         let characters = self.branches(depth + 1)?;
         if self.next(0) != Some(')') {
-            return Err(refused(start, "the group has no )"));
+            return Err(refused(start, "missing ) at the end of the group"));
         }
         self.at += 1;
         self.translated.push(')');
@@ -222,7 +226,7 @@ impl Reader {
         loop {
             let is_last = self.next(1) == Some(']');
             match self.next(0) {
-                None => return Err(refused(start, "the brackets have no ]")),
+                None => return Err(refused(start, "missing ] at the end of the brackets")),
                 Some(']') if entries > 0 => {
                     self.at += 1;
                     self.translated.push(']');
@@ -233,7 +237,7 @@ impl Reader {
                 Some(_) if entries == MOST_ENTRIES_OF_A_CLASS => {
                     return Err(refused(
                         self.at,
-                        format!("the brackets hold more than {MOST_ENTRIES_OF_A_CLASS} entries"),
+                        format!("the brackets contain more than {MOST_ENTRIES_OF_A_CLASS} entries"),
                     ));
                 }
                 Some('-') => {
@@ -247,7 +251,7 @@ impl Reader {
     }
 
     fn entry_of_class(&mut self) -> Result<(), Refused> {
-        const NO_CHARACTER: &str = "a range starts and ends with one character";
+        const NO_CHARACTER: &str = "a range must start and end with a single character";
         let start = self.at;
         let first = match self.class_letter() {
             Some(class) => {
@@ -273,7 +277,7 @@ impl Reader {
         let last = self.character()?;
         if last < first {
             let range: String = self.letters[start..self.at].iter().collect();
-            let reason = format!("the range {range} ends before it starts");
+            let reason = format!("the end of the range {range} is before its start");
             return Err(refused(start, reason));
         }
         self.translated.push('-');
@@ -311,7 +315,7 @@ impl Reader {
             Some('r') => Ok('\r'),
             Some(mark) if ESCAPED_MARKS.contains(mark) => Ok(mark),
             Some(other) => {
-                let reason = format!("the escape \\{other} is not allowed");
+                let reason = format!("unsupported escape \\{other}");
                 Err(refused(start, reason))
             }
         }
@@ -348,10 +352,10 @@ mod tests {
     #[test]
     fn a_form_outside_of_the_grammar_is_refused_with_its_place() {
         for (pattern, character, reason) in [
-            ("(?=a)", 1, "write (, (?: or (?P<name> for a group"),
-            (r"(a)\1", 4, r"the escape \1 is not allowed"),
-            ("b[a", 2, "the brackets have no ]"),
-            ("é+*", 3, "the repetition * has nothing to repeat"),
+            ("(?=a)", 1, "a group must start with (, (?: or (?P<name>"),
+            (r"(a)\1", 4, r"unsupported escape \1"),
+            ("b[a", 2, "missing ] at the end of the brackets"),
+            ("é+*", 3, "* has nothing to repeat"),
         ] {
             let expected = refused(character - 1, reason);
             assert_eq!(read(pattern).err(), Some(expected), "{pattern}");

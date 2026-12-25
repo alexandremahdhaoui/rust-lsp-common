@@ -85,7 +85,7 @@ fn a_change_in_one_file_is_reported_in_the_other_open_files() {
     assert_eq!(client.messages("menu.yaml"), Vec::<String>::new());
     assert_eq!(
         client.messages("weeks/two words.yaml"),
-        [r#"0:8-12 the dish "stew" is unknown, the dishes are soup"#]
+        [r#"0:8-12 unknown dish "stew", expected soup"#]
     );
 
     client.close("menu.yaml");
@@ -111,7 +111,7 @@ fn two_projects_keep_their_names_apart() {
     client.open("b/weeks/one.yaml", "monday: soup\n");
     assert_eq!(
         client.messages("b/weeks/one.yaml"),
-        [r#"0:8-12 the dish "soup" is unknown, the dishes are tea"#]
+        [r#"0:8-12 unknown dish "soup", expected tea"#]
     );
     client.open("a/weeks/one.yaml", "monday: soup\n");
     assert_eq!(client.messages("a/weeks/one.yaml"), Vec::<String>::new());
@@ -133,10 +133,7 @@ fn a_broken_file_keeps_its_older_findings_and_names() {
     );
     let messages = client.messages("menu.yaml");
     assert_eq!(messages.len(), 2, "{messages:?}");
-    assert_eq!(
-        messages[1],
-        "3:9-12 the value yes is no boolean, write true or false without quotes"
-    );
+    assert_eq!(messages[1], "3:9-12 expected true or false but found yes");
     assert_eq!(
         client.quiet_for(Duration::from_millis(200)),
         Vec::<Value>::new()
@@ -486,7 +483,7 @@ fn the_command_check_prints_the_messages_of_the_server() {
         .output()
         .expect("starting the example menu");
     let expected = format!(
-        "{}:1:9: the dish \"stw\" is unknown, the dishes are soup, stew, write stew\n",
+        "{}:1:9: unknown dish \"stw\", did you mean \"stew\"?\n",
         project.path("weeks/one.yaml")
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
@@ -629,7 +626,7 @@ fn a_directory_that_cannot_be_read_is_a_warning_and_the_rest_is_checked() {
     };
     let caviar =
         ["a", "z"].map(|shop| format!("{shop}/shop.yaml:1:1: warning: caviar has no price"));
-    let unknown = "the dish \"unknown_dish\" is unknown, the dishes are";
+    let unknown = "unknown dish \"unknown_dish\", expected ";
     let locked = "locked:1:1: warning: cannot read this directory: Permission denied (os error 13)";
     for mode in [0o000, 0o444] {
         let (output, code) = check("locked", mode);
@@ -679,7 +676,7 @@ fn a_file_that_cannot_be_read_is_an_error_and_the_rest_is_checked() {
     let expected = [
         "a/shop.yaml:1:1: cannot read this file: Permission denied (os error 13)",
         "weeks/loop.yaml:1:1: cannot read this file: Too many levels of symbolic links (os error 40)",
-        "weeks/one.yaml:1:9: warning: the dish \"unknown_dish\" is unknown",
+        "weeks/one.yaml:1:9: warning: unknown dish \"unknown_dish\", expected ",
         "z/shop.yaml:1:1: warning: caviar has no price",
     ]
     .map(|line| project.path(line));
@@ -711,14 +708,14 @@ fn a_failed_list_of_names_is_reported_and_blames_no_name() {
     assert_eq!(
         client.messages("weeks/one.yaml"),
         [
-            "1:8-9 the value 5 is no string, write a text, in quotes when it looks like a number",
+            r#"1:8-9 expected a string but found 5, add quotes: "5""#,
             "0:0-0 lint failed: reading the list of guests"
         ]
     );
     client.change("weeks/one.yaml", 2, "cook: Bob\n");
     assert_eq!(
         client.messages("weeks/one.yaml"),
-        [r#"0:6-9 the guest "Bob" is unknown, the guests are Ada"#]
+        [r#"0:6-9 unknown guest "Bob", expected Ada"#]
     );
     client.end();
 }
@@ -786,11 +783,11 @@ fn a_message_without_an_end_stops_the_server_with_the_reason() {
     for (bytes, reason) in [
         (
             "Content-Length 5\r\n\r\n{}",
-            r#"the header "Content-Length 5" is broken, write Content-Length: NUMBER"#,
+            r#"invalid header "Content-Length 5", expected Content-Length: NUMBER"#,
         ),
         (
             "Content-Length: five\r\n\r\n",
-            r#"the header "Content-Length: five" is broken, write Content-Length: NUMBER"#,
+            r#"invalid header "Content-Length: five", expected Content-Length: NUMBER"#,
         ),
         (
             "Content-Type: a\r\n\r\n{}",
@@ -911,7 +908,7 @@ fn the_last_change_of_a_message_counts() {
     );
     assert_eq!(
         client.messages("menu.yaml"),
-        [r#"1:0-4 the key "last" is unknown, the keys are dishes"#]
+        [r#"1:0-4 unknown key "last", expected dishes"#]
     );
     client.end();
 }
@@ -949,7 +946,7 @@ fn the_nearest_root_owns_a_file_until_the_root_is_removed() {
     );
     assert_eq!(
         client.messages("weeks/one.yaml"),
-        [r#"0:8-12 the dish "stew" is unknown, the dishes are tea, write tea"#]
+        [r#"0:8-12 unknown dish "stew", did you mean "tea"?"#]
     );
 
     client.notify(
@@ -1004,7 +1001,7 @@ fn the_command_check_knows_the_names_of_the_tool() {
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         format!(
-            "{}:1:7: the guest \"Bob\" is unknown, the guests are Ada\n",
+            "{}:1:7: unknown guest \"Bob\", expected Ada\n",
             project.path("weeks/two.yaml")
         )
     );
@@ -1024,7 +1021,7 @@ fn a_file_without_a_root_finds_its_project_by_its_name() {
     );
     assert_eq!(
         client.messages("weeks/deep/weeks/two.yaml"),
-        [r#"0:8-12 the dish "stew" is unknown, no dish is defined"#]
+        [r#"0:8-12 unknown dish "stew", no dish is defined"#]
     );
     client.change("weeks/one.yaml", 2, "monday: tea\n");
     assert_eq!(client.messages("weeks/one.yaml").len(), 1);
@@ -1050,7 +1047,7 @@ fn a_request_with_a_wrong_id_gets_an_error() {
         assert_eq!(
             answer["error"]["message"],
             format!(
-                "the id {written} is no text and no whole number from -2147483648 to 2147483647"
+                "invalid id {written}, expected a string or an integer from -2147483648 to 2147483647"
             )
         );
     }
@@ -1134,7 +1131,7 @@ fn a_lone_carriage_return_ends_a_line() {
     client.open("menu.yaml", "dishes: {}\rwrong: 1\r");
     assert_eq!(
         client.messages("menu.yaml"),
-        [r#"1:0-5 the key "wrong" is unknown, the keys are dishes"#]
+        [r#"1:0-5 unknown key "wrong", expected dishes"#]
     );
     client.end();
 }

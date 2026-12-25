@@ -288,10 +288,8 @@ impl LanguageControllerImpl {
                         .first()
                         .map(ToString::to_string)
                         .unwrap_or_default();
-                    let message = format!(
-                        "the document {} is wrong: {first}",
-                        wording::quoted(&address)
-                    );
+                    let message =
+                        format!("invalid document {}: {first}", wording::quoted(&address));
                     reading
                         .findings
                         .push(Finding::error(&path, Place::START, "document", message));

@@ -385,7 +385,7 @@ impl Session<'_> {
             "workspace/executeCommand" => self.act(&params),
             _ => Err(Failure {
                 code: ErrorCode::MethodNotFound,
-                message: format!("the method {method:?} is unknown"),
+                message: format!("unknown method {method:?}"),
             }),
         };
         match answer {

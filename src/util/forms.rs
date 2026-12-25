@@ -19,10 +19,10 @@ pub fn meaning_in_yaml_1_1(text: &str) -> Option<String> {
     let old = old_boolean(text).or_else(|| old_number(text))?;
     let now = match (plain_kind(text), Number::read(text)) {
         (PlainKind::Integer, Some(number)) => number.shown(),
-        _ => "a text".to_string(),
+        _ => "a string".to_string(),
     };
     Some(format!(
-        "the value {text} is {old} in YAML 1.1 and {now} in YAML 1.2, write {old} to keep the old meaning or \"{text}\" for a text"
+        "ambiguous value {text}, it means {old} in YAML 1.1 but {now} in YAML 1.2, write {old} or \"{text}\""
     ))
 }
 

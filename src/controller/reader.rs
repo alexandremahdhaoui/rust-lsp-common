@@ -191,7 +191,7 @@ impl Reader<'_> {
                 self.add_form(marked, place, "wrong-type", refusal.message.clone());
             }
             let Some(word) = key.text() else {
-                let message = wording::wrong_type(None, Kind::String);
+                let message = wording::wrong_type(key, Kind::String);
                 self.add_form(marked, place, "wrong-type", message);
                 continue;
             };
@@ -294,7 +294,7 @@ impl Reader<'_> {
             self.add(
                 spot.place(),
                 "wrong-type",
-                wording::wrong_type(spot.node.text_in_one_line(), Kind::Object),
+                wording::wrong_type(spot.node, Kind::Object),
             );
             return None;
         }
@@ -323,7 +323,7 @@ impl Reader<'_> {
             self.add(
                 below.place(),
                 "wrong-type",
-                wording::wrong_type(below.node.text_in_one_line(), Kind::String),
+                wording::wrong_type(below.node, Kind::String),
             );
             return None;
         }
@@ -367,7 +367,7 @@ impl Reader<'_> {
             self.add(
                 spot.place(),
                 "wrong-type",
-                wording::wrong_type(spot.node.text_in_one_line(), kind),
+                wording::wrong_type(spot.node, kind),
             );
         }
         if !wrong.is_empty() {
@@ -401,7 +401,7 @@ impl Reader<'_> {
                 self.add(
                     key_place,
                     "wrong-type",
-                    wording::wrong_type(None, Kind::String),
+                    wording::wrong_type(key, Kind::String),
                 );
                 continue;
             };
@@ -481,22 +481,13 @@ impl Reader<'_> {
             self.below(&spot.below(item, None, None), &schemas, api);
         }
         for bounds in parts.iter().map(|part| &part.bounds) {
-            let count = wording::counted(items.len(), "entry", "entries");
+            let wrong =
+                |side, bound| wording::wrong_count(side, bound, "entry", "entries", items.len());
             if let Some(least) = bounds.min_items.filter(|least| items.len() < *least) {
-                let least = wording::counted(least, "entry", "entries");
-                self.add(
-                    spot.place(),
-                    "bounds",
-                    format!("the list has {count}, write at least {least}"),
-                );
+                self.add(spot.place(), "bounds", wrong("least", least));
             }
             if let Some(most) = bounds.max_items.filter(|most| items.len() > *most) {
-                let most = wording::counted(most, "entry", "entries");
-                self.add(
-                    spot.place(),
-                    "bounds",
-                    format!("the list has {count}, write at most {most}"),
-                );
+                self.add(spot.place(), "bounds", wrong("most", most));
             }
         }
     }
@@ -534,22 +525,13 @@ impl Reader<'_> {
 
     fn text_bounds(&mut self, spot: &Spot, text: &str, part: &Schema) {
         let length = text.chars().count();
-        let count = wording::counted(length, "character", "characters");
+        let wrong =
+            |side, bound| wording::wrong_count(side, bound, "character", "characters", length);
         if let Some(least) = part.bounds.min_length.filter(|least| length < *least) {
-            let least = wording::counted(least, "character", "characters");
-            self.add(
-                spot.place(),
-                "bounds",
-                format!("the text has {count}, write at least {least}"),
-            );
+            self.add(spot.place(), "bounds", wrong("least", least));
         }
         if let Some(most) = part.bounds.max_length.filter(|most| length > *most) {
-            let most = wording::counted(most, "character", "characters");
-            self.add(
-                spot.place(),
-                "bounds",
-                format!("the text has {count}, write at most {most}"),
-            );
+            self.add(spot.place(), "bounds", wrong("most", most));
         }
         if let Some(pattern) = part
             .pattern
@@ -557,9 +539,9 @@ impl Reader<'_> {
             .filter(|pattern| !pattern.regex.is_match(text))
         {
             let shown = spot.node.text_in_one_line().map(wording::quoted);
-            let value = wording::value(shown.as_deref());
             let message = format!(
-                "{value} does not match the pattern {}, write a text that matches the pattern",
+                "{} does not match the pattern {}",
+                shown.as_deref().unwrap_or("the value"),
                 pattern.written
             );
             self.add(spot.place(), "pattern", message);
@@ -574,28 +556,20 @@ impl Reader<'_> {
         if let Some(minimum) = &bounds.minimum {
             let (order, least) = (number.compare(minimum), minimum.shown());
             if bounds.excludes_minimum && order.is_le() {
-                self.add(
-                    spot.place(),
-                    "bounds",
-                    format!("the value {text} is too small, write more than {least}"),
-                );
+                let message = format!("{text} is too small, it must be greater than {least}");
+                self.add(spot.place(), "bounds", message);
             } else if order.is_lt() {
-                let message =
-                    format!("the value {text} is too small, the smallest value is {least}, write {least} or more");
+                let message = format!("{text} is too small, the minimum is {least}");
                 self.add(spot.place(), "bounds", message);
             }
         }
         if let Some(maximum) = &bounds.maximum {
             let (order, most) = (number.compare(maximum), maximum.shown());
             if bounds.excludes_maximum && order.is_ge() {
-                self.add(
-                    spot.place(),
-                    "bounds",
-                    format!("the value {text} is too large, write less than {most}"),
-                );
+                let message = format!("{text} is too large, it must be less than {most}");
+                self.add(spot.place(), "bounds", message);
             } else if order.is_gt() {
-                let message =
-                    format!("the value {text} is too large, the largest value is {most}, write {most} or less");
+                let message = format!("{text} is too large, the maximum is {most}");
                 self.add(spot.place(), "bounds", message);
             }
         }
@@ -605,7 +579,7 @@ impl Reader<'_> {
         let message = match self.documents.describe(address, self.path) {
             Ok(api) if api.schemas.contains_key("Spec") => return,
             Ok(_) => format!(
-                "the document of the engine {} has no schema Spec",
+                "the document of engine {} has no schema \"Spec\"",
                 wording::quoted(address)
             ),
             Err(error) => error.to_string(),
