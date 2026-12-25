@@ -21,6 +21,7 @@ use crate::types::number::Number;
 pub struct Node {
     pub place: Option<Place>,
     pub body: Body,
+    pub has_tag: bool,
     pub refusal: Option<Refusal>,
 }
 
@@ -52,6 +53,7 @@ impl Node {
         Self {
             place: None,
             body,
+            has_tag: false,
             refusal: None,
         }
     }

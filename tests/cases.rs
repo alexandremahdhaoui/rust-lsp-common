@@ -645,12 +645,27 @@ fn a_tag_decides_the_type_and_an_unknown_tag_is_refused() {
     expect(
         "a_tag_decides_the_type_of_a_value",
         &[
-            r#"wrong.yaml:1:13-14 wrong-type: expected a string but found 5, add quotes: "5""#,
+            r#"wrong.yaml:1:13-14 wrong-type: expected a string but found 5"#,
             r#"wrong.yaml:2:16-17 wrong-type: expected an integer but found 5"#,
             r#"wrong.yaml:3:16-17 wrong-type: expected a number but found "5""#,
             r#"wrong.yaml:4:15-19 wrong-type: expected true or false but found "true""#,
             r#"wrong.yaml:5:1-5 wrong-type: expected a list but found an object"#,
             r#"wrong.yaml:6:1-4 wrong-type: expected an object but found a list"#,
+        ],
+    );
+    expect(
+        "a_message_shows_only_a_value_with_the_tag_of_a_string_between_quotes",
+        &[
+            r#"first.yaml:1:13-16 wrong-type: expected a string but found 5"#,
+            r#"first.yaml:2:14-18 wrong-type: expected an integer but found "many""#,
+            r#"first.yaml:3:17-23 wrong-type: expected a number but found true"#,
+            r#"first.yaml:4:16-18 wrong-type: expected true or false but found no value"#,
+            r#"first.yaml:6:13-15 wrong-type: expected a string but found no value"#,
+            r#"second.yaml:1:15-20 wrong-type: expected a string but found 0.5"#,
+            r#"second.yaml:2:15-21 wrong-type: expected an integer but found true"#,
+            r#"second.yaml:3:17-18 wrong-type: expected a number but found ~"#,
+            r#"second.yaml:4:15-20 wrong-type: expected true or false but found "a b""#,
+            r#"second.yaml:6:13-17 wrong-type: expected a string but found true"#,
         ],
     );
     expect(

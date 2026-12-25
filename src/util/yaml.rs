@@ -229,6 +229,7 @@ fn tagged(mut node: Node, tag: Option<&Tag>) -> Node {
         });
         return node;
     };
+    node.has_tag = true;
     let fitting = node.text().map(str::to_string).and_then(|text| {
         let kind = plain_kind(&text);
         match (tag.core_suffix()?, kind) {

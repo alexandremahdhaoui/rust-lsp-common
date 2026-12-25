@@ -69,7 +69,9 @@ pub fn wrong_type(node: &Node, kind: Kind) -> String {
         Kind::String => "a string",
     };
     let repair = match (kind, &node.body, node.text_in_one_line()) {
-        (Kind::String, Body::Plain(..), Some(text)) => format!(", add quotes: {}", quoted(text)),
+        (Kind::String, Body::Plain(..), Some(text)) if !node.has_tag => {
+            format!(", add quotes: {}", quoted(text))
+        }
         _ => String::new(),
     };
     format!("expected {expected} but found {}{repair}", found(node))
