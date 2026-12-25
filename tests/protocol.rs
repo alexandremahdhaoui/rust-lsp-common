@@ -261,7 +261,7 @@ fn a_slow_check_runs_after_opening_and_saving() {
     client.save("menu.yaml");
     client.wait_until(
         "menu.yaml",
-        &["0:0-0 the check failed: starting the program prices"],
+        &["0:0-0 the lint failed: starting the program prices"],
     );
     client.end();
 }
@@ -328,7 +328,7 @@ fn a_panic_of_the_tool_is_a_finding_and_ends_the_progress() {
     let finding = &messages[messages.len() - 1]["params"]["diagnostics"][0];
     assert_eq!(
         finding["message"],
-        "the check failed: the tool stopped with a panic: the pan exploded"
+        "the lint failed: the tool stopped with a panic: the pan exploded"
     );
     client.end();
 }
@@ -340,7 +340,7 @@ fn a_place_before_the_first_line_is_a_finding_and_the_server_lives() {
     client.open("menu.yaml", "dishes:\n  nowhere: {}\n");
     client.wait_until(
         "menu.yaml",
-        &["0:0-0 the check failed: the tool answered the place 0:1-1, lines and columns start with 1"],
+        &["0:0-0 the lint failed: the tool answered the place 0:1-1, lines and columns start with 1"],
     );
     client.end();
 }
@@ -503,7 +503,7 @@ fn the_command_check_joins_the_findings_of_the_schema_and_of_the_tool_like_the_s
     assert_eq!(
         failed_names,
         format!(
-            "{}:1:1: the check failed: reading the list of guests",
+            "{}:1:1: the lint failed: reading the list of guests",
             project.path("weeks/one.yaml")
         )
     );
@@ -520,7 +520,7 @@ fn a_failed_list_of_names_is_reported_and_blames_no_name() {
         client.messages("weeks/one.yaml"),
         [
             "1:8-9 the value 5 is no string, write a text, in quotes when it looks like a number",
-            "0:0-0 the check failed: reading the list of guests"
+            "0:0-0 the lint failed: reading the list of guests"
         ]
     );
     client.change("weeks/one.yaml", 2, "cook: Bob\n");
@@ -538,7 +538,7 @@ fn a_failed_question_for_the_kind_is_reported() {
     client.open("notes.copy", "nocopies\n");
     assert_eq!(
         client.messages("notes.copy"),
-        ["0:0-0 the check failed: reading the list of copies"]
+        ["0:0-0 the lint failed: reading the list of copies"]
     );
     client.change("notes.copy", 2, "text\n");
     client.save("notes.copy");
@@ -783,7 +783,7 @@ fn a_project_that_cannot_be_read_names_the_file() {
     assert_eq!(
         client.messages("weeks/one.yaml"),
         [format!(
-            "0:0-0 the check failed: reading the files of the project {root:?}: reading {menu:?}: Permission denied (os error 13)"
+            "0:0-0 the lint failed: reading the files of the project {root:?}: reading {menu:?}: Permission denied (os error 13)"
         )]
     );
     client.end();

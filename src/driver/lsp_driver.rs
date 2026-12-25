@@ -835,8 +835,8 @@ fn failed(path: &str, reason: &str) -> Finding {
         ..Finding::error(
             path,
             Place::START,
-            "check-failed",
-            format!("the check failed: {reason}"),
+            "lint-failed",
+            format!("the lint failed: {reason}"),
         )
     }
 }
