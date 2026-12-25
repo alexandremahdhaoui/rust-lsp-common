@@ -57,6 +57,12 @@ impl ControllerCalls for MenuCalls {
     }
 
     fn check(&self, kind: &str, document: &Document) -> Result<Vec<Finding>, CallError> {
+        if let Some(place) = line_with(document, "saffron") {
+            return Ok(vec![Finding {
+                path: "/prices.yaml".to_string(),
+                ..warning(document, place, "price", "saffron is sold out")
+            }]);
+        }
         if kind != "copy" {
             return Ok(Vec::new());
         }

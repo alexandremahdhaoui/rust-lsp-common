@@ -247,6 +247,14 @@ fn a_message_about_another_file_names_that_file_on_the_first_line() {
         "menu.yaml",
         &["0:0-0 /prices.yaml:2:1: the price of truffle is old"],
     );
+    client.change("menu.yaml", 2, "dishes:\n  soup: {}\n  saffron: {}\n");
+    client.wait_until(
+        "menu.yaml",
+        &[
+            "0:0-0 /prices.yaml:3:1: saffron is sold out",
+            "0:0-0 /prices.yaml:2:1: the price of truffle is old",
+        ],
+    );
     client.end();
 }
 
