@@ -17,6 +17,7 @@ pub mod error_chain;
 pub mod forms;
 pub mod glob;
 pub mod lines;
+pub mod login;
 pub mod openapi;
 pub mod pattern;
 pub mod wording;

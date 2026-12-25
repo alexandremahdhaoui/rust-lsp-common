@@ -479,6 +479,83 @@ fn an_engine_describes_its_own_settings() {
 }
 
 #[test]
+fn no_message_shows_a_login_and_an_address_without_a_login_stays_complete() {
+    let hidden = lines("no_message_shows_the_login_of_an_address");
+    assert_eq!(hidden.len(), 28);
+    for line in &hidden {
+        assert!(!line.contains("SEC"), "{line}");
+    }
+    assert_eq!(
+        hidden[22],
+        "numbers.yaml:23:3-66 wrong-type: expected an integer but found see https://evil.com/a and http://evil.com/b"
+    );
+    assert_eq!(
+        hidden[23..],
+        [
+            r#"places.yaml:1:10-41 unknown-value: unknown value "https://b.example/x", expected https://a.example"#,
+            r#"places.yaml:2:7-38 pattern: "https://b.example/x" does not match the pattern ^/"#,
+            r#"places.yaml:3:8-39 unknown-name: unknown place "https://b.example/x", no place is defined"#,
+            r#"places.yaml:4:9-42 wrong-type: expected an integer but found "https://b.example/x""#,
+            r#"places.yaml:5:1-32 unknown-key: unknown key "https://b.example/x", expected allowed, path, place or quoted"#,
+        ]
+    );
+    expect(
+        "a_message_shows_an_address_without_a_login_as_written",
+        &[
+            "numbers.yaml:1:3-39 wrong-type: expected an integer but found forge://evil.com/a/b/cmd/tool@v1.0.0",
+            "numbers.yaml:2:3-32 wrong-type: expected an integer but found https://evil.com:8443/a/b.git",
+            "numbers.yaml:3:3-29 wrong-type: expected an integer but found ssh://git@evil.com/a/b.git",
+            "numbers.yaml:4:3-44 wrong-type: expected an integer but found forge://evil.com:8443/a/b/cmd/tool@v1.0.0",
+            "numbers.yaml:5:3-26 wrong-type: expected an integer but found forge://go-build@v1.0.0",
+            "numbers.yaml:6:3-24 wrong-type: expected an integer but found forge://go-build@main",
+            "numbers.yaml:7:3-44 wrong-type: expected an integer but found forge://github.com/a/b/cmd/x@release/v1.2",
+            "numbers.yaml:8:3-23 wrong-type: expected an integer but found file:///home/ada/a@b",
+            "numbers.yaml:9:3-15 wrong-type: expected an integer but found alias://both",
+            "numbers.yaml:10:3-18 wrong-type: expected an integer but found ada@example.com",
+        ],
+    );
+}
+
+#[test]
+fn every_word_with_a_wrong_value_is_refused_once() {
+    let text = "expected a string but found 5, add quotes: \"5\"";
+    let empty = "expected at least 1 character but found 0";
+    let expected = [
+        ("8:19-20", text),
+        ("9:24-25", text),
+        ("11:26-27", "expected an object but found 5"),
+        ("14:27-28", text),
+        ("16:33-34", "expected an object but found 5"),
+        ("18:11-31", "expected an object but found no value"),
+        ("20:21-23", empty),
+        ("21:22-24", empty),
+        ("22:22-24", empty),
+        (
+            "24:17-19",
+            "unknown type \"\", expected array, boolean, integer, number, object or string",
+        ),
+        ("27:15-16", text),
+        ("28:15-16", "expected a string but found an object"),
+        ("30:11-24", "missing required key \"propertyName\""),
+        ("34:21-22", text),
+        ("35:20-21", text),
+        ("36:21-27", "expected true or false but found \"true\""),
+        ("37:20-23", "expected a number but found \"1\""),
+        ("38:17-18", "expected a list but found a"),
+        ("41:27-29", empty),
+        (
+            "45:15-19",
+            "a choice with a discriminator needs a name, write its schema below components.schemas and refer to it",
+        ),
+        ("51:15-16", "expected a string but found an object"),
+    ];
+    assert_eq!(
+        lines("every_word_with_a_value_of_the_wrong_type_is_refused"),
+        expected.map(|(place, message)| format!("values:{place} document: {message}"))
+    );
+}
+
+#[test]
 fn a_part_of_a_document_that_nobody_checks_is_refused() {
     expect(
         "a_reference_without_a_target",

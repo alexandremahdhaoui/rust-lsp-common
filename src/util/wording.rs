@@ -14,6 +14,7 @@
 
 use crate::types::node::{Body, Node};
 use crate::types::schema::Kind;
+use crate::util::login::without_logins;
 
 pub const MERGE_KEY: &str =
     r#"the merge key "<<" is not supported, copy the keys of the other object here"#;
@@ -81,7 +82,7 @@ pub fn found(node: &Node) -> String {
     match (&node.body, node.text_in_one_line()) {
         (Body::Map(_), _) => "an object".to_string(),
         (Body::List(_), _) => "a list".to_string(),
-        (Body::Plain(..), Some(text)) => text.to_string(),
+        (Body::Plain(..), Some(text)) => without_logins(text),
         (Body::Quoted(_), Some(text)) => quoted(text),
         (Body::Plain(text, _), None) if text.is_empty() => "no value".to_string(),
         _ => "a string".to_string(),
@@ -94,7 +95,7 @@ pub fn wrong_count(side: &str, bound: usize, one: &str, many: &str, count: usize
 }
 
 pub fn quoted(word: &str) -> String {
-    format!("\"{}\"", word.replace('\n', "\\n"))
+    format!("\"{}\"", without_logins(word).replace('\n', "\\n"))
 }
 
 fn alternatives(allowed: &[&str]) -> String {
