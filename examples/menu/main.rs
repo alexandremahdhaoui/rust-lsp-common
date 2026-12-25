@@ -75,6 +75,17 @@ impl ControllerCalls for MenuCalls {
         if line_with(document, "noprices").is_some() {
             return Err("starting the program prices".into());
         }
+        assert!(
+            line_with(document, "explodes").is_none(),
+            "the pan exploded"
+        );
+        if line_with(document, "nowhere").is_some() {
+            let place = Place {
+                line: 0,
+                ..Place::START
+            };
+            return Ok(vec![warning(document, place, "price", "nobody sells it")]);
+        }
         let place = line_with(document, "caviar");
         Ok(place
             .map(|place| warning(document, place, "price", "caviar has no price"))

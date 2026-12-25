@@ -319,6 +319,33 @@ fn the_progress_of_a_check_begins_before_the_next_answer_and_ends_after_its_find
 }
 
 #[test]
+fn a_panic_of_the_tool_is_a_finding_and_ends_the_progress() {
+    let project = Project::new(&[]);
+    let mut client = client_that_shows_progress(&project);
+    client.open("menu.yaml", "dishes:\n  explodes: {}\n");
+    let messages = client.messages_before_the_end_of_the_progress();
+    assert_eq!(kinds_of(&messages).last(), Some(&"1 findings".to_string()));
+    let finding = &messages[messages.len() - 1]["params"]["diagnostics"][0];
+    assert_eq!(
+        finding["message"],
+        "the check failed: the tool stopped with a panic: the pan exploded"
+    );
+    client.end();
+}
+
+#[test]
+fn a_place_before_the_first_line_is_a_finding_and_the_server_lives() {
+    let project = Project::new(&[]);
+    let mut client = Client::start(&project, &json!(["utf-8"]));
+    client.open("menu.yaml", "dishes:\n  nowhere: {}\n");
+    client.wait_until(
+        "menu.yaml",
+        &["0:0-0 the check failed: the tool answered the place 0:1-1, lines and columns start with 1"],
+    );
+    client.end();
+}
+
+#[test]
 fn a_failed_question_for_the_kind_belongs_to_a_progress() {
     let project = Project::new(&[]);
     let mut client = client_that_shows_progress(&project);

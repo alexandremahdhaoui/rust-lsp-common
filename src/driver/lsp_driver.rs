@@ -27,6 +27,7 @@ use thiserror::Error;
 
 use crate::controller::{LanguageController, LanguageError};
 use crate::driver::controller_calls::{Action, ControllerCalls};
+use crate::driver::guarded_calls::GuardedCalls;
 use crate::driver::position::{Encoding, Ranges};
 use crate::driver::transport::{self, ReadError, Threads};
 use crate::driver::uri::{path_of, uri_of};
@@ -139,7 +140,7 @@ impl LspDriver {
         Self {
             name: name.to_string(),
             controller,
-            calls,
+            calls: Arc::new(GuardedCalls(calls)),
         }
     }
 
