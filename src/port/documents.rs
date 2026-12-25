@@ -23,7 +23,7 @@ use crate::types::schema::OpenApi;
 pub enum DocumentError {
     #[error("{0}")]
     Unknown(String),
-    #[error("the OpenAPI document {address:?} holds a part that no reader can check")]
+    #[error("the OpenAPI document {address:?} is invalid")]
     Refused {
         address: String,
         findings: Vec<Finding>,

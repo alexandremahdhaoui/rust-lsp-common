@@ -47,7 +47,7 @@ pub trait ControllerCalls: Send + Sync {
     }
 
     fn act(&self, action: &str, _document: &Document) -> Result<Target, CallError> {
-        Err(format!("the action {action:?} is unknown").into())
+        Err(format!("unknown action {action:?}").into())
     }
 }
 

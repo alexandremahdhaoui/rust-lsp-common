@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use crate::types::node::{Body, Node};
 use crate::types::schema::Kind;
 
 pub const MERGE_KEY: &str =
-    r#"the key "<<" is unknown, no reader merges keys, write the keys of the other object here"#;
+    r#"the merge key "<<" is not supported, copy the keys of the other object here"#;
 
 pub fn unknown<'a>(what: &str, word: &str, allowed: impl IntoIterator<Item = &'a str>) -> String {
     let allowed: Vec<&str> = allowed.into_iter().collect();
@@ -25,78 +26,79 @@ pub fn unknown<'a>(what: &str, word: &str, allowed: impl IntoIterator<Item = &'a
         .map(|name| (distance(word, name), name))
         .min_by_key(|(distance, _)| *distance);
     let repair = match nearest {
-        Some((distance, name)) if distance <= 2 && distance < length => format!(", write {name}"),
-        _ => String::new(),
+        Some((distance @ 1..=2, name)) if distance < length => {
+            format!("did you mean {}?", quoted(name))
+        }
+        _ => format!("expected {}", alternatives(&allowed)),
     };
-    format!(
-        "the {what} {} is unknown, the {} are {}{repair}",
-        quoted(word),
-        plural(what),
-        allowed.join(", ")
-    )
+    format!("unknown {what} {}, {repair}", quoted(word))
 }
 
 pub fn no_key_allowed(word: &str) -> String {
-    format!(
-        "the key {} is unknown, no key is allowed here, remove {word}",
-        quoted(word)
-    )
+    format!("unknown key {}, no keys are allowed here", quoted(word))
 }
 
 pub fn nothing_defined(what: &str, word: &str) -> String {
-    format!(
-        "the {what} {} is unknown, no {what} is defined",
-        quoted(word)
-    )
+    format!("unknown {what} {}, no {what} is defined", quoted(word))
 }
 
 pub fn or_defined_in(message: &str, unread: &str, path: &str) -> String {
-    format!("{message}, or it may be defined in a {unread} that cannot be read: {path}")
+    let or = if message.ends_with('?') {
+        " Or"
+    } else {
+        ", or"
+    };
+    format!("{message}{or} it may be defined in a {unread} that cannot be read: {path}")
 }
 
 pub fn duplicate_key(name: &str) -> String {
-    format!("the key {} stands twice, remove one of them", quoted(name))
+    format!("duplicate key {}", quoted(name))
 }
 
 pub fn missing_key(name: &str) -> String {
-    format!("the key {} is missing, add {name}", quoted(name))
+    format!("missing required key {}", quoted(name))
 }
 
-pub fn value(written: Option<&str>) -> String {
-    written.map_or("the value".to_string(), |text| format!("the value {text}"))
-}
-
-pub fn wrong_type(written: Option<&str>, kind: Kind) -> String {
-    let value = value(written);
-    let form = match kind {
-        Kind::Array => "a list, each entry starts with a dash",
-        Kind::Boolean => "true or false without quotes",
-        Kind::Integer => "a number without quotes, such as 1",
-        Kind::Number => "a number without quotes, such as 1.5",
-        Kind::Object => "keys with values",
-        Kind::String => "a text, in quotes when it looks like a number",
+pub fn wrong_type(node: &Node, kind: Kind) -> String {
+    let expected = match kind {
+        Kind::Array => "a list",
+        Kind::Boolean => "true or false",
+        Kind::Integer => "an integer",
+        Kind::Number => "a number",
+        Kind::Object => "an object",
+        Kind::String => "a string",
     };
-    format!("{value} is no {}, write {form}", kind.word())
+    let repair = match (kind, &node.body, node.text_in_one_line()) {
+        (Kind::String, Body::Plain(..), Some(text)) => format!(", add quotes: {}", quoted(text)),
+        _ => String::new(),
+    };
+    format!("expected {expected} but found {}{repair}", found(node))
 }
 
-pub fn counted(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
+pub fn found(node: &Node) -> String {
+    match (&node.body, node.text_in_one_line()) {
+        (Body::Map(_), _) => "an object".to_string(),
+        (Body::List(_), _) => "a list".to_string(),
+        (Body::Plain(..), Some(text)) => text.to_string(),
+        (Body::Quoted(_), Some(text)) => quoted(text),
+        (Body::Plain(text, _), None) if text.is_empty() => "no value".to_string(),
+        _ => "a string".to_string(),
+    }
+}
+
+pub fn wrong_count(side: &str, bound: usize, one: &str, many: &str, count: usize) -> String {
+    let unit = if bound == 1 { one } else { many };
+    format!("expected at {side} {bound} {unit} but found {count}")
 }
 
 pub fn quoted(word: &str) -> String {
     format!("\"{}\"", word.replace('\n', "\\n"))
 }
 
-fn plural(what: &str) -> String {
-    let ends = |ending: &str| what.ends_with(ending);
-    if ends("s") || ends("x") || ends("ch") || ends("sh") {
-        return format!("{what}es");
-    }
-    match what.strip_suffix('y') {
-        Some(stem) if !stem.is_empty() && !stem.ends_with(['a', 'e', 'i', 'o', 'u']) => {
-            format!("{stem}ies")
-        }
-        _ => format!("{what}s"),
+fn alternatives(allowed: &[&str]) -> String {
+    match allowed {
+        [first @ .., last] if !first.is_empty() => format!("{} or {last}", first.join(", ")),
+        _ => allowed.concat(),
     }
 }
 
@@ -121,23 +123,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_plural_follows_the_ending_of_the_word() {
-        for (word, expected) in [
-            ("dish", "dishes"),
-            ("box", "boxes"),
-            ("alias", "aliases"),
-            ("city", "cities"),
-            ("key", "keys"),
-            ("y", "ys"),
+    fn a_near_word_is_suggested_and_every_other_word_gets_the_list() {
+        for (word, allowed, expected) in [
+            ("nmae", vec!["name"], "did you mean \"name\"?"),
+            ("ab", vec!["cd"], "expected cd"),
+            ("color", vec!["name", "size"], "expected name or size"),
+            ("1", vec!["1", "2", "3"], "expected 1, 2 or 3"),
         ] {
-            assert_eq!(plural(word), expected);
+            let message = unknown("key", word, allowed);
+            assert_eq!(message, format!("unknown key \"{word}\", {expected}"));
         }
     }
 
     #[test]
-    fn a_repair_needs_a_near_word() {
-        assert!(unknown("key", "nmae", ["name"]).ends_with(", write name"));
-        assert!(!unknown("key", "ab", ["cd"]).contains("write"));
-        assert!(!unknown("key", "color", ["name"]).contains("write"));
+    fn the_hint_about_an_unread_file_follows_a_question_as_an_own_sentence() {
+        let hint = "it may be defined in a file that cannot be read: a.yaml";
+        for (message, joined) in [("expected tea", ", or "), ("did you mean \"tea\"?", " Or ")] {
+            assert_eq!(
+                or_defined_in(message, "file", "a.yaml"),
+                format!("{message}{joined}{hint}")
+            );
+        }
     }
 }

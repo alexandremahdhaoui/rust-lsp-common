@@ -25,7 +25,7 @@ const MOST_VALUES: usize = 1_000_000;
 
 #[derive(Debug, Error)]
 pub enum ReadError {
-    #[error("the header {0:?} is broken, write Content-Length: NUMBER")]
+    #[error("invalid header {0:?}, expected Content-Length: NUMBER")]
     Header(String),
     #[error("the message has no header Content-Length")]
     NoLength,
@@ -124,7 +124,7 @@ fn message_of(body: &[u8]) -> Result<Message, Value> {
         return Err(refusal(id_in(body), ErrorCode::InvalidRequest, message));
     }
     let value: Value = serde_json::from_slice(body).map_err(|error| {
-        let message = format!("the message is no JSON: {error}");
+        let message = format!("the message is not valid JSON: {error}");
         refusal(Value::Null, ErrorCode::ParseError, message)
     })?;
     let written_id = &value["id"];
@@ -132,14 +132,14 @@ fn message_of(body: &[u8]) -> Result<Message, Value> {
     let is_id = |id: &Value| serde_json::from_value::<RequestId>(id.clone()).is_ok();
     if !written_id.is_null() && !is_id(written_id) {
         let message = format!(
-            "the id {written_id} is no text and no whole number from {} to {}",
+            "invalid id {written_id}, expected a string or an integer from {} to {}",
             i32::MIN,
             i32::MAX
         );
         return Err(refusal(id, ErrorCode::InvalidRequest, message));
     }
     serde_json::from_value(value).map_err(|_| {
-        let message = "the message is no request, no response and no notification";
+        let message = "invalid message, expected a request, a response or a notification";
         refusal(id, ErrorCode::InvalidRequest, message.to_string())
     })
 }
