@@ -611,26 +611,68 @@ fn a_directory_that_cannot_be_read_is_a_warning_and_the_rest_is_checked() {
             output.status.code(),
         )
     };
-    let lines = [
-        ("a/shop.yaml", "caviar has no price"),
-        (
-            "locked",
-            "cannot read this directory: Permission denied (os error 13)",
-        ),
-        ("z/shop.yaml", "caviar has no price"),
-    ]
-    .map(|(path, message)| format!("{}:1:1: warning: {message}\n", project.path(path)))
-    .concat();
+    let lines = |lines: &[&str]| {
+        let lines = lines.iter().map(|line| project.path(line) + "\n");
+        lines.collect::<String>()
+    };
+    let caviar =
+        ["a", "z"].map(|shop| format!("{shop}/shop.yaml:1:1: warning: caviar has no price"));
+    let unknown = "the dish \"unknown_dish\" is unknown, the dishes are";
+    let locked = "locked:1:1: warning: cannot read this directory: Permission denied (os error 13)";
     for mode in [0o000, 0o444] {
-        assert_eq!(check("locked", mode), (lines.clone(), Some(0)), "{mode:o}");
+        let (output, code) = check("locked", mode);
+        assert!(
+            output.starts_with(&lines(&[&caviar[0], locked])),
+            "{output}"
+        );
+        assert!(
+            output.contains(&format!("weeks/one.yaml:1:9: warning: {unknown}")),
+            "{output}"
+        );
+        assert!(output.ends_with(&lines(&[&caviar[1]])), "{output}");
+        assert_eq!((output.lines().count(), code), (4, Some(0)), "{mode:o}");
         assert_eq!(check("", mode), (String::new(), Some(1)), "{mode:o}");
     }
-    let link = project.path("weeks/loop.yaml");
-    std::os::unix::fs::symlink(&link, &link).expect("linking");
     let (output, code) = check("locked", 0o755);
-    assert!(!output.contains("cannot read"), "{output}");
-    assert!(output.contains("unknown_dish"), "{output}");
+    assert!(
+        output.contains(&format!("weeks/one.yaml:1:9: {unknown}")),
+        "{output}"
+    );
     assert_eq!(code, Some(1));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_an_error_and_the_rest_is_checked() {
+    let project = Project::new(&[
+        ("a/shop.yaml", ""),
+        ("menu.yaml", MENU),
+        ("weeks/one.yaml", "monday: unknown_dish\n"),
+        ("z/shop.yaml", "caviar\n"),
+    ]);
+    set_mode(&project.path("a/shop.yaml"), 0o000);
+    let link = |name: &str, target: &str| {
+        std::os::unix::fs::symlink(project.path(target), project.path(name)).expect("linking")
+    };
+    link("weeks/loop.yaml", "weeks/loop.yaml");
+    link("weeks/nowhere.yaml", "weeks/deleted.yaml");
+    let output = std::process::Command::new(client::program())
+        .args(["check", &project.path("")])
+        .output()
+        .expect("starting the example menu");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = text.lines().collect();
+    let expected = [
+        "a/shop.yaml:1:1: cannot read this file: Permission denied (os error 13)",
+        "weeks/loop.yaml:1:1: cannot read this file: Too many levels of symbolic links (os error 40)",
+        "weeks/one.yaml:1:9: warning: the dish \"unknown_dish\" is unknown",
+        "z/shop.yaml:1:1: warning: caviar has no price",
+    ]
+    .map(|line| project.path(line));
+    assert_eq!(lines.len(), expected.len(), "{text}");
+    for (line, expected) in lines.iter().zip(&expected) {
+        assert!(line.starts_with(expected.as_str()), "{text}");
+    }
+    assert_eq!(output.status.code(), Some(1));
 }
 
 #[test]
@@ -925,9 +967,10 @@ fn a_project_that_cannot_be_read_names_the_file() {
         .output()
         .expect("starting the example menu");
     assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!("menu check: reading the files of the project {root:?}: reading {menu:?}: Permission denied (os error 13)\n")
+        String::from_utf8_lossy(&output.stdout),
+        format!("{menu}:1:1: cannot read this file: Permission denied (os error 13)\n")
     );
+    assert_eq!(output.status.code(), Some(1));
 }
 
 #[test]

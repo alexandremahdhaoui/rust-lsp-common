@@ -118,6 +118,7 @@ struct Project {
     files: Vec<FileReading>,
     refused: Vec<Finding>,
     unread_directories: Vec<ProjectFilesError>,
+    unread_files: Vec<ProjectFilesError>,
 }
 
 fn unread_files(root: &str, source: ProjectFilesError) -> LanguageError {
@@ -128,14 +129,27 @@ fn unread_files(root: &str, source: ProjectFilesError) -> LanguageError {
 }
 
 fn unread_directory(unread: &ProjectFilesError) -> Finding {
+    warning(Finding::error(
+        &unread.path,
+        Place::START,
+        "unread-directory",
+        format!("cannot read this directory: {}", unread.source),
+    ))
+}
+
+fn unread_file(unread: &ProjectFilesError) -> Finding {
+    Finding::error(
+        &unread.path,
+        Place::START,
+        "unread-file",
+        format!("cannot read this file: {}", unread.source),
+    )
+}
+
+fn warning(finding: Finding) -> Finding {
     Finding {
         severity: Severity::Warning,
-        ..Finding::error(
-            &unread.path,
-            Place::START,
-            "unread-directory",
-            format!("cannot read this directory: {}", unread.source),
-        )
+        ..finding
     }
 }
 
@@ -221,7 +235,8 @@ impl LanguageControllerImpl {
     fn project(&self, root: &str) -> Result<Project, LanguageError> {
         let described = self.kinds.iter().filter(|kind| kind.described_by.is_some());
         let mut project = self.project_with_names(root, described, &|_, _| None)?;
-        match project.unread_directories.pop() {
+        let unread = project.unread_files.pop();
+        match unread.or_else(|| project.unread_directories.pop()) {
             Some(source) => Err(unread_files(root, source)),
             None => Ok(project),
         }
@@ -243,6 +258,7 @@ impl LanguageControllerImpl {
             files: Vec::new(),
             refused: Vec::new(),
             unread_directories: saved.unread_directories,
+            unread_files: saved.unread_files,
         };
         for document in saved
             .documents
@@ -363,9 +379,15 @@ impl Project {
 
     fn findings(&self, file: &FileReading) -> Vec<Finding> {
         let mut findings = file.reading.findings.clone();
-        let knows_every_name = self.unread_directories.is_empty();
-        if let Some(names) = file.names.as_ref().filter(|_| knows_every_name) {
-            findings.extend(unknown_names(&file.reading.referred, &self.defined(names)));
+        if let Some(names) = &file.names {
+            let unknown = unknown_names(&file.reading.referred, &self.defined(names));
+            let knows_every_name =
+                self.unread_directories.is_empty() && self.unread_files.is_empty();
+            if knows_every_name {
+                findings.extend(unknown);
+            } else {
+                findings.extend(unknown.into_iter().map(warning));
+            }
         }
         findings.sort();
         findings.dedup();
@@ -425,6 +447,7 @@ impl LanguageController for LanguageControllerImpl {
                 .collect();
         }
         findings.extend(project.unread_directories.iter().map(unread_directory));
+        findings.extend(project.unread_files.iter().map(unread_file));
         findings.sort();
         findings.dedup();
         Ok(findings)

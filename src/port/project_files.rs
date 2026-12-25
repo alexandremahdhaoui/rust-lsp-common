@@ -28,13 +28,14 @@ pub struct ProjectFilesError {
 pub struct FoundFiles {
     pub documents: Vec<Document>,
     pub unread_directories: Vec<ProjectFilesError>,
+    pub unread_files: Vec<ProjectFilesError>,
 }
 
 impl From<Vec<Document>> for FoundFiles {
     fn from(documents: Vec<Document>) -> Self {
         Self {
             documents,
-            unread_directories: Vec::new(),
+            ..Self::default()
         }
     }
 }

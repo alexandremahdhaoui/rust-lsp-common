@@ -35,30 +35,21 @@ impl ProjectFiles for ProjectDirectory {
             }
             paths.extend(found);
         }
-        paths.retain(|path| search.is_file(path));
-        let mut unread_directories = search.unread_directories;
-        let is_root = |unread: &ProjectFilesError| Path::new(&unread.path) == root;
-        if let Some(at) = unread_directories.iter().position(is_root) {
-            return Err(unread_directories.swap_remove(at));
-        }
-        let mut documents = Vec::new();
         for path in &paths {
-            let text = std::fs::read(path).map_err(|source| error(path, source))?;
-            documents.push(Document {
-                path: path.to_string_lossy().into_owned(),
-                text: String::from_utf8_lossy(&text).into_owned(),
-            });
+            search.read(path);
         }
-        Ok(FoundFiles {
-            documents,
-            unread_directories,
-        })
+        let mut found = search.found;
+        let is_root = |unread: &ProjectFilesError| Path::new(&unread.path) == root;
+        if let Some(at) = found.unread_directories.iter().position(is_root) {
+            return Err(found.unread_directories.swap_remove(at));
+        }
+        Ok(found)
     }
 }
 
 #[derive(Default)]
 struct Search {
-    unread_directories: Vec<ProjectFilesError>,
+    found: FoundFiles,
 }
 
 impl Search {
@@ -98,26 +89,37 @@ impl Search {
     fn entries(&mut self, directory: &Path) -> Vec<DirEntry> {
         let entries = std::fs::read_dir(directory).and_then(Iterator::collect);
         entries.unwrap_or_else(|source| {
-            self.keep_unread(directory, source);
+            self.found
+                .unread_directories
+                .extend(unread(directory, source));
             Vec::new()
         })
     }
 
-    fn is_file(&mut self, path: &Path) -> bool {
+    fn read(&mut self, path: &Path) {
         if let Err(source) = path.symlink_metadata() {
-            self.keep_unread(path.parent().unwrap_or(path), source);
+            let directory = path.parent().unwrap_or(path);
+            self.found
+                .unread_directories
+                .extend(unread(directory, source));
+            return;
         }
-        path.is_file()
+        match text_of_file(path) {
+            Ok(None) => {}
+            Ok(Some(text)) => self.found.documents.push(Document {
+                path: path.to_string_lossy().into_owned(),
+                text: String::from_utf8_lossy(&text).into_owned(),
+            }),
+            Err(source) => self.found.unread_files.extend(unread(path, source)),
+        }
     }
+}
 
-    fn keep_unread(&mut self, directory: &Path, source: std::io::Error) {
-        if !matches!(
-            source.kind(),
-            ErrorKind::NotFound | ErrorKind::NotADirectory
-        ) {
-            self.unread_directories.push(error(directory, source));
-        }
+fn text_of_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    if !path.metadata()?.is_file() {
+        return Ok(None);
     }
+    std::fs::read(path).map(Some)
 }
 
 fn is_searched(entry: &DirEntry) -> bool {
@@ -126,9 +128,13 @@ fn is_searched(entry: &DirEntry) -> bool {
         && !entry.path().join("CACHEDIR.TAG").exists()
 }
 
-fn error(path: &Path, source: std::io::Error) -> ProjectFilesError {
-    ProjectFilesError {
+fn unread(path: &Path, source: std::io::Error) -> Option<ProjectFilesError> {
+    let is_absent = matches!(
+        source.kind(),
+        ErrorKind::NotFound | ErrorKind::NotADirectory
+    );
+    (!is_absent).then(|| ProjectFilesError {
         path: path.to_string_lossy().into_owned(),
         source,
-    }
+    })
 }
