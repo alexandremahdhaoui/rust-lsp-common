@@ -266,6 +266,84 @@ fn a_slow_check_runs_after_opening_and_saving() {
     client.end();
 }
 
+fn client_that_shows_progress(project: &Project) -> Client {
+    let capabilities = json!({
+        "general": { "positionEncodings": ["utf-8"] },
+        "window": { "workDoneProgress": true },
+    });
+    Client::start_with(project, &capabilities, &[""])
+}
+
+fn kinds_of(messages: &[Value]) -> Vec<String> {
+    let kind = |message: &Value| match message["method"].as_str() {
+        Some("textDocument/publishDiagnostics") => {
+            let findings = message["params"]["diagnostics"].as_array().map(Vec::len);
+            format!("{} findings", findings.unwrap_or_default())
+        }
+        Some("$/progress") => message["params"]["value"]["kind"].to_string(),
+        Some(method) => method.to_string(),
+        None => "answer".to_string(),
+    };
+    messages.iter().map(kind).collect()
+}
+
+#[test]
+fn the_progress_of_a_check_begins_before_the_next_answer_and_ends_after_its_findings() {
+    let project = Project::new(&[]);
+    let mut client = client_that_shows_progress(&project);
+    client.open("menu.yaml", "dishes:\n  slow: {}\n  caviar: {}\n");
+    client.send_request("textDocument/completion", client.at("menu.yaml", 0, 0));
+    let messages = client.messages_before_the_end_of_the_progress();
+    assert_eq!(
+        kinds_of(&messages),
+        [
+            "window/workDoneProgress/create",
+            "\"begin\"",
+            "answer",
+            "0 findings",
+            "1 findings"
+        ]
+    );
+    let token = &messages[0]["params"]["token"];
+    assert_eq!(&messages[1]["params"]["token"], token);
+    assert!(messages[1]["params"]["value"]["title"].is_string());
+
+    client.save("menu.yaml");
+    let messages = client.messages_before_the_end_of_the_progress();
+    assert_eq!(
+        kinds_of(&messages),
+        ["window/workDoneProgress/create", "\"begin\""]
+    );
+    assert_ne!(&messages[0]["params"]["token"], token);
+    client.end();
+}
+
+#[test]
+fn a_failed_question_for_the_kind_belongs_to_a_progress() {
+    let project = Project::new(&[]);
+    let mut client = client_that_shows_progress(&project);
+    client.open("other.yaml", "nocopies: 1\n");
+    let messages = client.messages_before_the_end_of_the_progress();
+    assert_eq!(
+        kinds_of(&messages),
+        ["window/workDoneProgress/create", "\"begin\"", "1 findings"]
+    );
+    client.end();
+}
+
+#[test]
+fn a_foreign_file_starts_no_progress() {
+    let project = Project::new(&[]);
+    let mut client = client_that_shows_progress(&project);
+    client.open("other.yaml", "a: 1\n");
+    client.save("other.yaml");
+    assert_eq!(
+        client.quiet_for(Duration::from_millis(200)),
+        Vec::<Value>::new()
+    );
+    client.end();
+}
+
 #[test]
 fn a_canceled_request_gets_no_answer_of_the_server() {
     let project = Project::new(&[]);

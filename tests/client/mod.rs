@@ -85,6 +85,11 @@ impl Client {
     }
 
     pub fn start_with_roots(project: &Project, encodings: &Value, roots: &[&str]) -> Self {
+        let capabilities = json!({ "general": { "positionEncodings": encodings } });
+        Self::start_with(project, &capabilities, roots)
+    }
+
+    pub fn start_with(project: &Project, capabilities: &Value, roots: &[&str]) -> Self {
         let mut server = Command::new(program())
             .arg("lsp")
             .stdin(Stdio::piped())
@@ -115,10 +120,9 @@ impl Client {
             .iter()
             .map(|root| json!({ "uri": client.uri(root), "name": root }))
             .collect();
-        let general = json!({ "general": { "positionEncodings": encodings } });
         let id = client.send_request(
             "initialize",
-            json!({ "capabilities": general, "workspaceFolders": folders }),
+            json!({ "capabilities": capabilities, "workspaceFolders": folders }),
         );
         client.response(id);
         client.notify("initialized", json!({}));
@@ -242,6 +246,11 @@ impl Client {
     pub fn quiet_for(&mut self, time: Duration) -> Vec<Value> {
         std::thread::sleep(time);
         self.unread.extend(self.output.try_iter());
+        std::mem::take(&mut self.unread)
+    }
+
+    pub fn messages_before_the_end_of_the_progress(&mut self) -> Vec<Value> {
+        self.wait(|message| message["params"]["value"]["kind"] == "end");
         std::mem::take(&mut self.unread)
     }
 

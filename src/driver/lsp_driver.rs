@@ -123,6 +123,10 @@ struct Session<'a> {
     report_at: Option<Instant>,
     requests: i32,
     runs: u64,
+    running: usize,
+    is_checking: bool,
+    can_show_progress: bool,
+    progress: Option<i32>,
     is_shut_down: bool,
 }
 
@@ -214,6 +218,10 @@ impl LspDriver {
             report_at: None,
             requests: 0,
             runs: 0,
+            running: 0,
+            is_checking: false,
+            can_show_progress: client["capabilities"]["window"]["workDoneProgress"] == true,
+            progress: None,
             is_shut_down: false,
         };
         self.controller.set_roots(session.roots.clone());
@@ -252,6 +260,7 @@ impl Session<'_> {
             if is_due && !self.has_newer_text() {
                 self.report()?;
             }
+            self.show_progress()?;
             match self.waiting.pop_front() {
                 Some(Input::Client(Message::Notification(note))) if note.method == "exit" => {
                     return if self.is_shut_down {
@@ -269,11 +278,41 @@ impl Session<'_> {
                     run,
                     text,
                     answer,
-                }) => self.keep(&path, run, text, answer),
+                }) => {
+                    self.running -= 1;
+                    self.keep(&path, run, text, answer);
+                }
                 Some(Input::Acted(answer)) => self.show(answer)?,
                 None => self.wait(queue)?,
             }
         }
+    }
+
+    fn show_progress(&mut self) -> Result<(), ServeError> {
+        self.is_checking &= self.running > 0 || self.report_at.is_some();
+        match self.progress {
+            None if self.is_checking && self.can_show_progress => {
+                self.requests += 1;
+                let token = self.requests;
+                self.progress = Some(token);
+                self.send(Request::new(
+                    token.into(),
+                    "window/workDoneProgress/create".to_string(),
+                    json!({ "token": token }),
+                ))?;
+                self.tell(token, json!({ "kind": "begin", "title": "Checking" }))
+            }
+            Some(token) if !self.is_checking => {
+                self.progress = None;
+                self.tell(token, json!({ "kind": "end" }))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn tell(&self, token: i32, value: Value) -> Result<(), ServeError> {
+        let params = json!({ "token": token, "value": value });
+        self.send(Notification::new("$/progress".to_string(), params))
     }
 
     fn has_newer_text(&self) -> bool {
@@ -633,9 +672,11 @@ impl Session<'_> {
         };
         self.runs += 1;
         open.run = self.runs;
+        self.is_checking |= open.reported.is_some() || !matches!(open.kind, Kind::Foreign);
         let Kind::Known(kind) = &open.kind else {
             return;
         };
+        self.running += 1;
         let (run, kind, document) = (self.runs, kind.clone(), open.document.clone());
         let (calls, inputs) = (self.driver.calls.clone(), self.inputs.clone());
         std::thread::spawn(move || {
