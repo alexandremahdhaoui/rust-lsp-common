@@ -261,7 +261,7 @@ impl Reader<'_> {
         let known = pattern::read(&written);
         if known.is_none() {
             let message = format!(
-                "Go and Rust cannot both read the pattern {}, write a pattern without look ahead, look behind and back reference",
+                "Go and Rust cannot both read the pattern {}, write \\{{ for a plain brace and use no look ahead, look behind and back reference",
                 wording::quoted(&written)
             );
             self.refuse(value.place(), message);
@@ -340,7 +340,10 @@ impl Reader<'_> {
 
     fn count(&mut self, value: &Value) -> Option<usize> {
         let count = match &value.node.body {
-            Body::Plain(text, PlainKind::Integer) => text.parse().ok(),
+            Body::Plain(text, PlainKind::Integer) if !text.starts_with('-') => text
+                .parse::<i64>()
+                .ok()
+                .and_then(|count| usize::try_from(count).ok()),
             _ => None,
         };
         if count.is_none() {

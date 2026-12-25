@@ -505,7 +505,23 @@ fn a_part_of_a_document_that_nobody_checks_is_refused() {
     expect(
         "a_pattern_that_one_language_cannot_read",
         &[
-            r#"pattern:9:20-31 document: Go and Rust cannot both read the pattern "^(?!soup)", write a pattern without look ahead, look behind and back reference"#,
+            r#"pattern:9:20-31 document: Go and Rust cannot both read the pattern "^(?!soup)", write \{ for a plain brace and use no look ahead, look behind and back reference"#,
+        ],
+    );
+    expect(
+        "a_count_below_zero_or_too_large",
+        &[
+            "counts:6:18-20 document: the value -1 is no integer, write a number without quotes, such as 1",
+            "counts:7:18-20 document: the value -0 is no integer, write a number without quotes, such as 1",
+            "counts:9:17-36 document: the value 9223372036854775808 is no integer, write a number without quotes, such as 1",
+        ],
+    );
+    assert_eq!(lines("a_pattern_that_only_go_can_read").len(), 20);
+    assert_eq!(lines("a_pattern_that_only_rust_can_read").len(), 16);
+    expect(
+        "a_pattern_that_both_languages_can_read",
+        &[
+            r#"menu.yaml:1:1-5 unknown-key: the key "kind" is unknown, the keys are p00, p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p12, p13, p14, p15, p16, p17"#,
         ],
     );
     expect(
