@@ -13,13 +13,21 @@
 // limitations under the License.
 
 pub fn matches(pattern: &str, path: &str) -> bool {
-    let (mut patterns, mut names) = (pattern.split('/'), path.split('/'));
-    loop {
-        match (patterns.next(), names.next()) {
-            (None, None) => return true,
-            (Some(pattern), Some(name)) if matches_name(pattern, name) => {}
-            _ => return false,
+    let patterns: Vec<&str> = pattern.split('/').collect();
+    let names: Vec<&str> = path.split('/').collect();
+    matches_names(&patterns, &names)
+}
+
+fn matches_names(patterns: &[&str], names: &[&str]) -> bool {
+    match (patterns, names) {
+        ([], []) => true,
+        (["**", patterns @ ..], _) => {
+            (0..=names.len()).any(|skipped| matches_names(patterns, &names[skipped..]))
         }
+        ([pattern, patterns @ ..], [name, names @ ..]) => {
+            matches_name(pattern, name) && matches_names(patterns, names)
+        }
+        _ => false,
     }
 }
 
@@ -42,9 +50,9 @@ pub fn matches_name(pattern: &str, name: &str) -> bool {
 }
 
 pub fn root_of<'a>(pattern: &str, path: &'a str) -> Option<&'a str> {
-    let depth = pattern.split('/').count();
-    let (start, _) = path.rmatch_indices('/').nth(depth - 1)?;
-    matches(pattern, &path[start + 1..]).then_some(&path[..start])
+    path.rmatch_indices('/')
+        .find(|(start, _)| matches(pattern, &path[start + 1..]))
+        .map(|(start, _)| &path[..start])
 }
 
 #[cfg(test)]
@@ -59,6 +67,25 @@ mod tests {
         assert!(!matches("cmd/*/forge-dev.yaml", "cmd/a/b/forge-dev.yaml"));
         assert!(!matches("*.yaml", "a/b.yaml"));
         assert!(!matches("aba*aba", "aba"));
+    }
+
+    #[test]
+    fn two_stars_stand_for_any_number_of_directories() {
+        for path in ["forge.yaml", "a/forge.yaml", "a/b/forge.yaml"] {
+            assert!(matches("**/forge.yaml", path), "{path}");
+        }
+        assert!(matches("**/driver/*/cli.yaml", "a/src/driver/cli/cli.yaml"));
+        assert!(matches("a/**/b.yaml", "a/b.yaml"));
+        assert!(!matches("**/forge.yaml", "a/my-forge.yaml"));
+        assert!(!matches("a/**/b.yaml", "c/a/b.yaml"));
+        assert_eq!(
+            root_of("**/forge.yaml", "/home/me/tool/forge.yaml"),
+            Some("/home/me/tool")
+        );
+        assert_eq!(
+            root_of("**/driver/*/cli.yaml", "/home/tool/src/driver/a/cli.yaml"),
+            Some("/home/tool/src")
+        );
     }
 
     #[test]

@@ -547,6 +547,50 @@ fn only_an_error_fails_the_command_check() {
 }
 
 #[test]
+fn two_stars_find_a_file_in_every_directory() {
+    let project = Project::new(&[
+        ("shop.yaml", "caviar\n"),
+        ("a/b/shop.yaml", "caviar\n"),
+        (".hidden/shop.yaml", "caviar\n"),
+        ("target/CACHEDIR.TAG", ""),
+        ("target/shop.yaml", "caviar\n"),
+    ]);
+    std::os::unix::fs::symlink(project.path(""), project.path("a/loop")).expect("linking");
+    let output = std::process::Command::new(client::program())
+        .args(["check", &project.path("")])
+        .output()
+        .expect("starting the example menu");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        ["a/b/shop.yaml", "shop.yaml"]
+            .map(|file| format!("{}:1:1: warning: caviar has no price\n", project.path(file)))
+            .concat()
+    );
+
+    let mut client = Client::start(&project, &json!(["utf-8"]));
+    client.open("a/b/shop.yaml", "caviar\n");
+    client.wait_until("a/b/shop.yaml", &["0:0-1 caviar has no price"]);
+    client.end();
+}
+
+#[test]
+fn the_server_reads_no_file_that_no_document_describes() {
+    let project = Project::new(&[("locked/shop.yaml", "")]);
+    let locked = project.path("locked");
+    let lock = |mode| {
+        std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(mode))
+            .expect("changing the permissions");
+    };
+    lock(0o000);
+    let mut client = Client::start(&project, &json!(["utf-8"]));
+    client.open("shop.yaml", "bread\n");
+    let messages = client.messages("shop.yaml");
+    lock(0o755);
+    assert_eq!(messages, Vec::<String>::new());
+    client.end();
+}
+
+#[test]
 fn the_editor_shows_a_failed_lint_as_an_error() {
     let project = Project::new(&[]);
     let mut client = Client::start(&project, &json!(["utf-8"]));

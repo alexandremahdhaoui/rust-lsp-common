@@ -202,13 +202,17 @@ impl LanguageControllerImpl {
     }
 
     fn project(&self, root: &str) -> Result<Project, LanguageError> {
-        self.project_with_names(root, &|_, _| None)
+        let described = self.kinds.iter().filter(|kind| kind.described_by.is_some());
+        self.project_with_names(root, described, &|_, _| None)
     }
 
-    fn project_with_names(&self, root: &str, names: NamesOfTool) -> Result<Project, LanguageError> {
-        let patterns: Vec<&str> = self
-            .kinds
-            .iter()
+    fn project_with_names<'a>(
+        &self,
+        root: &str,
+        kinds: impl Iterator<Item = &'a FileKind>,
+        names: NamesOfTool,
+    ) -> Result<Project, LanguageError> {
+        let patterns: Vec<&str> = kinds
             .flat_map(|kind| &kind.files)
             .map(String::as_str)
             .collect();
@@ -386,7 +390,7 @@ impl LanguageController for LanguageControllerImpl {
     }
 
     fn check_project(&self, root: &str, names: NamesOfTool) -> Result<Vec<Finding>, LanguageError> {
-        let project = self.project_with_names(root, names)?;
+        let project = self.project_with_names(root, self.kinds.iter(), names)?;
         let mut findings = project.refused.clone();
         if findings.is_empty() {
             findings = project

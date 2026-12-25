@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use std::collections::BTreeSet;
+use std::fs::DirEntry;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -52,28 +53,61 @@ fn below(directories: &[PathBuf], pattern: &str) -> Result<Vec<PathBuf>, Project
             .filter(|path| path.exists())
             .collect());
     }
+    if pattern == "**" {
+        return with_subdirectories(directories);
+    }
     let mut found = Vec::new();
     for directory in directories {
-        let entries = match std::fs::read_dir(directory) {
-            Ok(entries) => entries,
-            Err(source)
-                if matches!(
-                    source.kind(),
-                    ErrorKind::NotFound | ErrorKind::NotADirectory
-                ) =>
-            {
-                continue
-            }
-            Err(source) => return Err(error(directory, source)),
-        };
-        for entry in entries {
-            let entry = entry.map_err(|source| error(directory, source))?;
+        for entry in entries(directory)? {
             if glob::matches_name(pattern, &entry.file_name().to_string_lossy()) {
                 found.push(entry.path());
             }
         }
     }
     Ok(found)
+}
+
+fn with_subdirectories(directories: &[PathBuf]) -> Result<Vec<PathBuf>, ProjectFilesError> {
+    let mut found = Vec::new();
+    let mut unread = directories.to_vec();
+    while let Some(directory) = unread.pop() {
+        for entry in entries(&directory)? {
+            let kind = entry
+                .file_type()
+                .map_err(|source| error(&entry.path(), source))?;
+            if kind.is_dir() && !is_hidden(&entry) && !is_cache(&entry.path()) {
+                unread.push(entry.path());
+            }
+        }
+        found.push(directory);
+    }
+    Ok(found)
+}
+
+fn is_hidden(entry: &DirEntry) -> bool {
+    entry.file_name().to_string_lossy().starts_with('.')
+}
+
+fn is_cache(directory: &Path) -> bool {
+    directory.join("CACHEDIR.TAG").exists()
+}
+
+fn entries(directory: &Path) -> Result<Vec<DirEntry>, ProjectFilesError> {
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(source)
+            if matches!(
+                source.kind(),
+                ErrorKind::NotFound | ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(Vec::new())
+        }
+        Err(source) => return Err(error(directory, source)),
+    };
+    entries
+        .collect::<Result<_, _>>()
+        .map_err(|source| error(directory, source))
 }
 
 fn error(path: &Path, source: std::io::Error) -> ProjectFilesError {
