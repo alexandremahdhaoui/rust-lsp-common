@@ -14,163 +14,312 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{escape, Regex, RegexBuilder};
 
 use crate::types::schema::Pattern;
 
-const MOST_REPETITIONS: u64 = 1000;
+const MOST_CHARACTERS: usize = 1000;
+const MOST_ENTRIES_OF_A_CLASS: usize = 100;
+const DEEPEST_GROUP: usize = 100;
+const DIGITS_OF_A_REPETITION: usize = 4;
+const LARGEST_PROGRAM: usize = 1 << 28;
+const ESCAPED_MARKS: &str = "!\"#$%&'()*+,-./:;=?@[\\]^_`{|}~";
 
-static PART: LazyLock<Regex> = LazyLock::new(|| {
-    fixed(
-        r"(?s)\\[pPx]\{[^}]*\}|\\.|\[\^?\]?(?:\\.|\[:\^?[0-9A-Za-z_]+:\]|[^\]\\])*\]|\(\?P?<[^>]*>|\(\?[a-zA-Z-]*[:)]|\{[^}]*\}|.",
-    )
-});
-static ESCAPE: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?s)\\(?:[pP]\{[^}]*\}|.)"));
-static NAMED_CLASS: LazyLock<Regex> = LazyLock::new(|| fixed(r"\[:\^?([0-9A-Za-z_]+):\]"));
-static KNOWN_CLASS: LazyLock<Regex> = LazyLock::new(|| {
-    fixed(
-        "^(?:alnum|alpha|ascii|blank|cntrl|digit|graph|lower|print|punct|space|upper|word|xdigit)$",
-    )
-});
-static ESCAPE_OF_ONE_LANGUAGE: LazyLock<Regex> =
-    LazyLock::new(|| fixed(r"^\\(?:[0-9BQEuU<>]|[pP]\{(?:\^|[^}]*[=:]))"));
 static REPETITION: LazyLock<Regex> =
-    LazyLock::new(|| fixed(r"^\{(0|[1-9][0-9]*)(?:(,)(0|[1-9][0-9]*)?)?\}$"));
-static CHANGE_OF_FLAGS: LazyLock<Regex> = LazyLock::new(|| fixed(r"^\(\?([a-zA-Z-]+)[:)]$"));
-static NAME_OF_A_GROUP: LazyLock<Regex> = LazyLock::new(|| fixed("^[A-Za-z_][0-9A-Za-z_]*$"));
+    LazyLock::new(|| fixed(r"^\{(0|[1-9][0-9]*)(?:(,)(0|[1-9][0-9]*)?)?\}"));
+static START_OF_A_GROUP: LazyLock<Regex> =
+    LazyLock::new(|| fixed(r"^\((?:\?:|\?P<([A-Za-z_][0-9A-Za-z_]*)>)?"));
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub character: usize,
+    pub reason: String,
+}
+
+#[derive(Default)]
+struct Reader {
+    letters: Vec<char>,
+    at: usize,
+    names: Vec<String>,
+    translated: String,
+}
 
 fn fixed(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a fixed pattern is right")
 }
 
-pub fn read(written: &str) -> Option<Pattern> {
-    let regex = Regex::new(&with_ascii_classes(written)).ok()?;
-    let has_known_names = regex
-        .capture_names()
-        .flatten()
-        .all(|name| NAME_OF_A_GROUP.is_match(name));
-    (has_known_names && go_reads(written)).then(|| Pattern {
+pub fn read(written: &str) -> Result<Pattern, Refused> {
+    let mut reader = Reader {
+        letters: written.chars().collect(),
+        ..Reader::default()
+    };
+    reader.branches(0)?;
+    if reader.next(0).is_some() {
+        return Err(reader.escape_of(reader.at));
+    }
+    let regex = RegexBuilder::new(&reader.translated)
+        .size_limit(LARGEST_PROGRAM)
+        .build()
+        .map_err(|_| refused(0, "the library of Rust cannot read the pattern"))?;
+    Ok(Pattern {
         written: written.to_string(),
         regex,
     })
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Before {
-    Value,
-    Repetition,
-    ShortestRepetition,
-    Flags,
-}
-
-fn go_reads(written: &str) -> bool {
-    let mut before = Before::Value;
-    let mut repeated = 1;
-    let mut most_in_open_groups = vec![1];
-    for part in PART.find_iter(written).map(|part| part.as_str()) {
-        let times = match part.chars().next() {
-            Some('*' | '+' | '?') => Some(1),
-            Some('{') => match times_of(part) {
-                Some(times) => Some(times),
-                None => return false,
-            },
-            _ => None,
-        };
-        if let Some(times) = times {
-            before = match before {
-                Before::Value => Before::Repetition,
-                Before::Repetition if part == "?" => Before::ShortestRepetition,
-                _ => return false,
-            };
-            repeated *= times.max(1);
-        } else {
-            if !part_means_the_same(part) {
-                return false;
-            }
-            let changes_flags = part.starts_with("(?") && part.ends_with(')');
-            before = if changes_flags {
-                Before::Flags
-            } else {
-                Before::Value
-            };
-            repeated = 1;
-            if part == ")" {
-                repeated = most_in_open_groups.pop().unwrap_or(1);
-            } else if part.starts_with('(') && !changes_flags {
-                most_in_open_groups.push(1);
-            }
-        }
-        if repeated > MOST_REPETITIONS {
-            return false;
-        }
-        if let Some(most) = most_in_open_groups.last_mut() {
-            *most = repeated.max(*most);
-        }
+fn refused(at: usize, reason: impl Into<String>) -> Refused {
+    Refused {
+        character: at + 1,
+        reason: reason.into(),
     }
-    true
 }
 
-fn times_of(repetition: &str) -> Option<u64> {
-    let numbers = REPETITION.captures(repetition)?;
-    let most = numbers.get(3).or_else(|| numbers.get(1))?;
-    most.as_str().parse().ok()
+fn too_long(at: usize) -> Refused {
+    refused(
+        at,
+        format!("the pattern stands for more than {MOST_CHARACTERS} characters"),
+    )
 }
 
-fn part_means_the_same(part: &str) -> bool {
-    let has_one_meaning = ESCAPE
-        .find_iter(part)
-        .all(|escape| !ESCAPE_OF_ONE_LANGUAGE.is_match(escape.as_str()));
-    let class_is_known = !part.starts_with('[')
-        || !ESCAPE.replace_all(part, "a").contains("--")
-            && NAMED_CLASS
-                .captures_iter(&part[1..])
-                .all(|name| KNOWN_CLASS.is_match(&name[1]));
-    let flags_are_known = CHANGE_OF_FLAGS
-        .captures(part)
-        .is_none_or(|flags| flags[1].chars().all(|flag| "imsU-".contains(flag)));
-    has_one_meaning && class_is_known && flags_are_known
-}
+impl Reader {
+    fn next(&self, after: usize) -> Option<char> {
+        self.letters.get(self.at + after).copied()
+    }
 
-fn with_ascii_classes(written: &str) -> String {
-    let mut result = String::new();
-    let mut in_class = false;
-    let mut in_named_class = false;
-    let mut letters = written.chars().peekable();
-    while let Some(letter) = letters.next() {
-        match letter {
-            '\\' => match letters.next() {
-                Some('d') => result.push_str("[0-9]"),
-                Some('D') => result.push_str("[^0-9]"),
-                Some('w') => result.push_str("[0-9A-Za-z_]"),
-                Some('W') => result.push_str("[^0-9A-Za-z_]"),
-                Some('s') => result.push_str("[\\t\\n\\f\\r ]"),
-                Some('S') => result.push_str("[^\\t\\n\\f\\r ]"),
-                Some('b') if !in_class => result.push_str("(?-u:\\b)"),
-                Some(other) => result.extend(['\\', other]),
-                None => result.push('\\'),
-            },
-            '[' if in_class && letters.peek() == Some(&':') => {
-                in_named_class = true;
-                result.push('[');
-            }
-            '[' | '&' | '~' if in_class => result.extend(['\\', letter]),
-            '[' => {
-                in_class = true;
-                result.push('[');
-                result.extend(letters.next_if_eq(&'^'));
-                if letters.next_if_eq(&']').is_some() {
-                    result.push_str("\\]");
+    fn rest(&self) -> String {
+        self.letters[self.at..].iter().collect()
+    }
+
+    fn escape_of(&self, at: usize) -> Refused {
+        let letter = self.letters[at];
+        refused(at, format!("write \\{letter} for the character {letter}"))
+    }
+
+    fn branches(&mut self, depth: usize) -> Result<usize, Refused> {
+        let mut characters = 0;
+        let mut repeatable = 0;
+        loop {
+            let start = self.at;
+            match self.next(0) {
+                None | Some(')') => return Ok(characters),
+                Some(mark @ ('|' | '^' | '$')) => {
+                    self.at += 1;
+                    self.translated.push(mark);
+                    repeatable = 0;
+                }
+                Some(mark @ ('*' | '+' | '?' | '{')) => {
+                    let times = self.repetition(mark, repeatable > 0)?;
+                    characters += repeatable * (times - 1);
+                    repeatable = 0;
+                }
+                Some(letter) => {
+                    repeatable = self.value(letter, depth)?;
+                    characters += repeatable;
                 }
             }
-            ']' => {
-                in_class = in_named_class;
-                in_named_class = false;
-                result.push(']');
+            if characters > MOST_CHARACTERS {
+                return Err(too_long(start));
             }
-            _ => result.push(letter),
         }
     }
-    result
+
+    fn repetition(&mut self, mark: char, has_value: bool) -> Result<usize, Refused> {
+        if mark != '{' {
+            if !has_value {
+                let reason = format!("the repetition {mark} has nothing to repeat");
+                return Err(refused(self.at, reason));
+            }
+            self.at += 1;
+            self.translated.push(mark);
+            return Ok(1);
+        }
+        let rest = self.rest();
+        let Some(found) = REPETITION.captures(&rest).filter(|_| has_value) else {
+            return Err(refused(
+                self.at,
+                r"write \{ for the character {, or {2}, {2,} or {2,5} behind a character for a repetition",
+            ));
+        };
+        let least = &found[1];
+        let most = found.get(3).map_or(least, |most| most.as_str());
+        if least.len() > DIGITS_OF_A_REPETITION || most.len() > DIGITS_OF_A_REPETITION {
+            return Err(too_long(self.at));
+        }
+        let from: usize = least.parse().unwrap_or_default();
+        let to: usize = most.parse().unwrap_or_default();
+        if to < from {
+            let reason = format!("the repetition {} ends before it starts", &found[0]);
+            return Err(refused(self.at, reason));
+        }
+        self.at += found[0].len();
+        self.translated.push_str(&found[0]);
+        Ok(to.max(1))
+    }
+
+    fn value(&mut self, letter: char, depth: usize) -> Result<usize, Refused> {
+        match letter {
+            '(' => return self.group(depth),
+            '[' => self.class()?,
+            ']' | '}' => return Err(self.escape_of(self.at)),
+            '.' => {
+                self.at += 1;
+                self.translated.push('.');
+            }
+            _ => match self.class_letter() {
+                Some(class) => self.translated.push_str(class),
+                None => {
+                    let character = self.character()?;
+                    self.push(character);
+                }
+            },
+        }
+        Ok(1)
+    }
+
+    fn group(&mut self, depth: usize) -> Result<usize, Refused> {
+        let start = self.at;
+        let rest = self.rest();
+        let found = START_OF_A_GROUP.captures(&rest);
+        let written = found.as_ref().map_or("(", |found| {
+            found.get(0).map_or("(", |written| written.as_str())
+        });
+        if written == "(" && self.next(1) == Some('?') {
+            return Err(refused(start, "write (, (?: or (?P<name> for a group"));
+        }
+        if depth == DEEPEST_GROUP {
+            let reason = format!("the groups stand deeper than {DEEPEST_GROUP} levels");
+            return Err(refused(start, reason));
+        }
+        if let Some(name) = found.as_ref().and_then(|found| found.get(1)) {
+            let name = name.as_str().to_string();
+            if self.names.contains(&name) {
+                let reason = format!("the group name {name} stands twice");
+                return Err(refused(start, reason));
+            }
+            self.names.push(name);
+        }
+        self.at += written.len();
+        self.translated.push_str("(?:");
+        let characters = self.branches(depth + 1)?;
+        if self.next(0) != Some(')') {
+            return Err(refused(start, "the group has no )"));
+        }
+        self.at += 1;
+        self.translated.push(')');
+        Ok(characters.max(1))
+    }
+
+    fn class(&mut self) -> Result<(), Refused> {
+        let start = self.at;
+        self.at += 1;
+        self.translated.push('[');
+        if self.next(0) == Some('^') {
+            self.at += 1;
+            self.translated.push('^');
+        }
+        let mut entries = 0;
+        loop {
+            let is_last = self.next(1) == Some(']');
+            match self.next(0) {
+                None => return Err(refused(start, "the brackets have no ]")),
+                Some(']') if entries > 0 => {
+                    self.at += 1;
+                    self.translated.push(']');
+                    return Ok(());
+                }
+                Some(']' | '[') => return Err(self.escape_of(self.at)),
+                Some('-') if entries > 0 && !is_last => return Err(self.escape_of(self.at)),
+                Some(_) if entries == MOST_ENTRIES_OF_A_CLASS => {
+                    return Err(refused(
+                        self.at,
+                        format!("the brackets hold more than {MOST_ENTRIES_OF_A_CLASS} entries"),
+                    ));
+                }
+                Some('-') => {
+                    self.at += 1;
+                    self.push('-');
+                }
+                Some(_) => self.entry_of_class()?,
+            }
+            entries += 1;
+        }
+    }
+
+    fn entry_of_class(&mut self) -> Result<(), Refused> {
+        const NO_CHARACTER: &str = "a range starts and ends with one character";
+        let start = self.at;
+        let first = match self.class_letter() {
+            Some(class) => {
+                self.translated.push_str(class);
+                None
+            }
+            None => {
+                let first = self.character()?;
+                self.push(first);
+                Some(first)
+            }
+        };
+        if self.next(0) != Some('-') || matches!(self.next(1), None | Some(']')) {
+            return Ok(());
+        }
+        self.at += 1;
+        if matches!(self.next(0), Some('[' | '-')) {
+            return Err(self.escape_of(self.at));
+        }
+        let Some(first) = first.filter(|_| self.class_letter().is_none()) else {
+            return Err(refused(start, NO_CHARACTER));
+        };
+        let last = self.character()?;
+        if last < first {
+            let range: String = self.letters[start..self.at].iter().collect();
+            let reason = format!("the range {range} ends before it starts");
+            return Err(refused(start, reason));
+        }
+        self.translated.push('-');
+        self.push(last);
+        Ok(())
+    }
+
+    fn class_letter(&mut self) -> Option<&'static str> {
+        let class = match (self.next(0)?, self.next(1)?) {
+            ('\\', 'd') => "[0-9]",
+            ('\\', 'D') => "[^0-9]",
+            ('\\', 'w') => "[0-9A-Za-z_]",
+            ('\\', 'W') => "[^0-9A-Za-z_]",
+            ('\\', 's') => r"[\t\n\f\r ]",
+            ('\\', 'S') => r"[^\t\n\f\r ]",
+            _ => return None,
+        };
+        self.at += 2;
+        Some(class)
+    }
+
+    fn character(&mut self) -> Result<char, Refused> {
+        let start = self.at;
+        let letter = self.letters[start];
+        self.at += 1;
+        if letter != '\\' {
+            return Ok(letter);
+        }
+        let escaped = self.next(0);
+        self.at += 1;
+        match escaped {
+            None => Err(self.escape_of(start)),
+            Some('t') => Ok('\t'),
+            Some('n') => Ok('\n'),
+            Some('r') => Ok('\r'),
+            Some(mark) if ESCAPED_MARKS.contains(mark) => Ok(mark),
+            Some(other) => {
+                let reason = format!("the escape \\{other} is not allowed");
+                Err(refused(start, reason))
+            }
+        }
+    }
+
+    fn push(&mut self, character: char) {
+        self.translated
+            .push_str(&escape(character.encode_utf8(&mut [0; 4])));
+    }
 }
 
 #[cfg(test)]
@@ -186,20 +335,36 @@ mod tests {
 
     #[test]
     fn a_class_of_letters_means_the_same_as_in_go() {
-        assert!(fits("^[\\d-]+$", "1-2"));
-        assert!(!fits("^\\w+$", "é"));
-        assert!(fits("^[^\\s]+$", "é"));
-        assert!(fits("^[[a]+$", "[a"));
+        assert!(fits(r"^[\d-]+$", "1-2"));
+        assert!(!fits(r"^\w+$", "é"));
+        assert!(fits(r"^[^\s]+$", "é"));
+        assert!(fits(r"^[\[a]+$", "[a"));
         assert!(fits("^[a&&b]+$", "&"));
-        assert!(fits("^[[:alpha:]_]+$", "a_"));
-        assert!(fits("^[]a]+$", "]"));
+        assert!(!fits("^[a&&b]+$", "c"));
         assert!(fits("^.$", "é"));
     }
 
     #[test]
-    fn a_pattern_that_go_cannot_read_is_refused() {
-        for pattern in ["(?=a)", "(?<!a)b", "(a)\\1", "[a"] {
-            assert!(read(pattern).is_none(), "{pattern}");
+    fn a_form_outside_of_the_grammar_is_refused_with_its_place() {
+        for (pattern, character, reason) in [
+            ("(?=a)", 1, "write (, (?: or (?P<name> for a group"),
+            (r"(a)\1", 4, r"the escape \1 is not allowed"),
+            ("b[a", 2, "the brackets have no ]"),
+            ("é+*", 3, "the repetition * has nothing to repeat"),
+        ] {
+            let expected = refused(character - 1, reason);
+            assert_eq!(read(pattern).err(), Some(expected), "{pattern}");
         }
+    }
+
+    #[test]
+    fn the_largest_allowed_pattern_can_be_read() {
+        let class: String = (0..100)
+            .map(|entry| char::from_u32(0x3400 + entry * 7).expect("a character"))
+            .collect();
+        for pattern in [format!("[{class}]{{1000}}"), r"[^a]{1000}".to_string()] {
+            assert!(read(&pattern).is_ok());
+        }
+        assert!(read(&format!("{}a{}", "(".repeat(100), ")*".repeat(100))).is_ok());
     }
 }

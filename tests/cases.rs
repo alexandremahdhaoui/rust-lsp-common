@@ -505,7 +505,7 @@ fn a_part_of_a_document_that_nobody_checks_is_refused() {
     expect(
         "a_pattern_that_one_language_cannot_read",
         &[
-            r#"pattern:9:20-31 document: Go and Rust cannot both read the pattern "^(?!soup)", write \{ for a plain brace and use no look ahead, look behind and back reference"#,
+            r#"pattern:9:20-31 document: the pattern "^(?!soup)" is refused at character 2, write (, (?: or (?P<name> for a group"#,
         ],
     );
     expect(
@@ -516,14 +516,11 @@ fn a_part_of_a_document_that_nobody_checks_is_refused() {
             "counts:9:17-36 document: the value 9223372036854775808 is no integer, write a number without quotes, such as 1",
         ],
     );
-    assert_eq!(lines("a_pattern_that_only_go_can_read").len(), 20);
-    assert_eq!(lines("a_pattern_that_only_rust_can_read").len(), 16);
-    expect(
-        "a_pattern_that_both_languages_can_read",
-        &[
-            r#"menu.yaml:1:1-5 unknown-key: the key "kind" is unknown, the keys are p00, p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p12, p13, p14, p15, p16, p17"#,
-        ],
-    );
+    assert_eq!(lines("a_pattern_outside_of_the_grammar").len(), 71);
+    assert_eq!(lines("a_pattern_at_its_limits").len(), 2);
+    let allowed = lines("a_pattern_of_the_grammar");
+    assert_eq!(allowed.len(), 1);
+    assert!(allowed[0].starts_with("menu.yaml:1:1-5 unknown-key"));
     expect(
         "a_word_that_no_reader_checks",
         &[r#"word:9:11-14 document: no reader checks the word "not", remove not"#],

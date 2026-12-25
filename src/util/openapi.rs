@@ -258,15 +258,17 @@ impl Reader<'_> {
 
     fn pattern(&mut self, value: &Value) -> Option<crate::types::schema::Pattern> {
         let written = self.text(value)?;
-        let known = pattern::read(&written);
-        if known.is_none() {
-            let message = format!(
-                "Go and Rust cannot both read the pattern {}, write \\{{ for a plain brace and use no look ahead, look behind and back reference",
-                wording::quoted(&written)
-            );
-            self.refuse(value.place(), message);
-        }
-        known
+        pattern::read(&written)
+            .map_err(|refused| {
+                let message = format!(
+                    "the pattern {} is refused at character {}, {}",
+                    wording::quoted(&written),
+                    refused.character,
+                    refused.reason
+                );
+                self.refuse(value.place(), message);
+            })
+            .ok()
     }
 
     fn map<'n>(&mut self, value: &Value<'n>) -> Vec<Value<'n>> {
