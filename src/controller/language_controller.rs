@@ -37,6 +37,12 @@ pub enum LanguageError {
         #[source]
         source: ProjectFilesError,
     },
+    #[error("invalid start directory {written:?}, expected a path such as ./shop")]
+    StartDirectory {
+        written: String,
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 pub type NamesOfTool<'a> = &'a dyn Fn(&str, &Document) -> Option<Vec<Name>>;

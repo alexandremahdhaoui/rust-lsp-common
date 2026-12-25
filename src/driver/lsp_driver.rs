@@ -166,7 +166,7 @@ impl LspDriver {
         };
         let mut findings = self
             .controller
-            .check_project(&start_directory(root), &names)?;
+            .check_project(&start_directory(root)?, &names)?;
         findings.append(&mut of_tool.borrow_mut());
         findings.sort();
         findings.dedup();
@@ -838,13 +838,17 @@ fn root_of(uri: &Value) -> Option<String> {
     Some(path.trim_end_matches('/').to_string())
 }
 
-fn start_directory(written: &str) -> String {
-    let mut path = std::path::absolute(written).unwrap_or_else(|_| written.into());
+fn start_directory(written: &str) -> Result<String, LanguageError> {
+    let mut path =
+        std::path::absolute(written).map_err(|source| LanguageError::StartDirectory {
+            written: written.to_string(),
+            source,
+        })?;
     if path.components().any(|part| part == Component::ParentDir) {
         path = path.canonicalize().unwrap_or(path);
     }
     let without_slash_at_the_end: PathBuf = path.components().collect();
-    without_slash_at_the_end.to_string_lossy().into_owned()
+    Ok(without_slash_at_the_end.to_string_lossy().into_owned())
 }
 
 fn shown_in(path: &str, finding: Finding) -> Finding {

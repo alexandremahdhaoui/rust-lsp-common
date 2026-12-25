@@ -652,6 +652,20 @@ fn two_stars_also_stand_for_the_directories_above_the_root() {
 }
 
 #[test]
+fn an_empty_start_directory_is_refused() {
+    let output = std::process::Command::new(client::program())
+        .args(["check", ""])
+        .output()
+        .expect("starting the example menu");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "menu check: invalid start directory \"\", expected a path such as ./shop: cannot make an empty path absolute\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
 fn a_directory_without_a_file_to_check_gives_a_warning_on_the_command_line() {
     let project = Project::new(&[
         ("stall/prices.txt", ""),
