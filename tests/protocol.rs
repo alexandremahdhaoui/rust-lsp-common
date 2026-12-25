@@ -377,6 +377,36 @@ fn the_command_check_prints_the_messages_of_the_server() {
 }
 
 #[test]
+fn the_command_check_joins_the_findings_of_the_schema_and_of_the_tool_like_the_server() {
+    let menu = "dishes:\n  soup:\n    minuts: 20\n  caviar: {}\n";
+    let week = "cook: Ada # noguests\nmonday: 5\n";
+    let project = Project::new(&[("menu.yaml", menu), ("weeks/one.yaml", week)]);
+    let output = std::process::Command::new(client::program())
+        .args(["check", &project.path("")])
+        .output()
+        .expect("starting the example menu");
+    let printed = String::from_utf8_lossy(&output.stdout).to_string();
+    let lines: Vec<&str> = printed.lines().collect();
+    let [wrong_key, no_price, failed_names, wrong_dish] = lines[..] else {
+        panic!("4 lines are expected, the command printed:\n{printed}");
+    };
+    assert!(wrong_key.starts_with(&format!("{}:3:5: ", project.path("menu.yaml"))));
+    assert_eq!(
+        no_price,
+        format!("{}:4:1: caviar has no price", project.path("menu.yaml"))
+    );
+    assert_eq!(
+        failed_names,
+        format!(
+            "{}:1:1: the check failed: reading the list of guests",
+            project.path("weeks/one.yaml")
+        )
+    );
+    assert!(wrong_dish.starts_with(&format!("{}:2:9: ", project.path("weeks/one.yaml"))));
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
 fn a_failed_list_of_names_is_reported_and_blames_no_name() {
     let project = Project::new(&[("menu.yaml", MENU)]);
     let mut client = Client::start(&project, &json!(["utf-8"]));

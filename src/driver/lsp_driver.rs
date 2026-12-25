@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -136,6 +137,32 @@ impl LspDriver {
             controller,
             calls,
         }
+    }
+
+    pub fn check(&self, root: &str) -> Result<Vec<Finding>, LanguageError> {
+        let of_tool = RefCell::new(Vec::new());
+        let names = |kind: &str, document: &Document| {
+            let mut of_tool = of_tool.borrow_mut();
+            for answer in [
+                self.calls.check(kind, document),
+                self.calls.check_on_save(kind, document),
+            ] {
+                of_tool.extend(answer.unwrap_or_else(|error| {
+                    vec![failed(&document.path, &error_chain(error.as_ref()))]
+                }));
+            }
+            let names = self.calls.names(kind, document);
+            names
+                .map_err(|error| {
+                    of_tool.push(failed(&document.path, &error_chain(error.as_ref())));
+                })
+                .ok()
+        };
+        let mut findings = self.controller.check_project(root, &names)?;
+        findings.append(&mut of_tool.borrow_mut());
+        findings.sort();
+        findings.dedup();
+        Ok(findings)
     }
 
     pub fn serve_stdio(&self) -> Result<(), ServeError> {

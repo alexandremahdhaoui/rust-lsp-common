@@ -15,14 +15,13 @@
 mod embedded_documents;
 mod project_directory;
 
-use std::cell::Cell;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
 use embedded_documents::EmbeddedDocuments;
 use project_directory::ProjectDirectory;
-use rust_lsp_common::controller::{LanguageController, LanguageControllerImpl};
+use rust_lsp_common::controller::LanguageControllerImpl;
 use rust_lsp_common::driver::{Action, CallError, ControllerCalls, LspDriver};
 use rust_lsp_common::types::document::{
     DescribedBy, Document, FileKind, Finding, Name, Place, Severity, Target,
@@ -150,10 +149,11 @@ fn main() -> ExitCode {
         Arc::new(ProjectDirectory),
         documents,
     ));
+    let driver = LspDriver::new("menu", controller, Arc::new(MenuCalls));
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["check", root] => check(controller.as_ref(), root),
-        ["lsp"] => match LspDriver::new("menu", controller, Arc::new(MenuCalls)).serve_stdio() {
+        ["check", root] => check(&driver, root),
+        ["lsp"] => match driver.serve_stdio() {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("menu lsp: {}", error_chain(&error));
@@ -167,19 +167,9 @@ fn main() -> ExitCode {
     }
 }
 
-fn check(controller: &dyn LanguageController, root: &str) -> ExitCode {
-    let has_failed = Cell::new(false);
-    let names = |kind: &str, document: &Document| {
-        let names = MenuCalls.names(kind, document);
-        names
-            .map_err(|error| {
-                eprintln!("menu check: {}", error_chain(error.as_ref()));
-                has_failed.set(true);
-            })
-            .ok()
-    };
-    match controller.check_project(root, &names) {
-        Ok(findings) if findings.is_empty() && !has_failed.get() => ExitCode::SUCCESS,
+fn check(driver: &LspDriver, root: &str) -> ExitCode {
+    match driver.check(root) {
+        Ok(findings) if findings.is_empty() => ExitCode::SUCCESS,
         Ok(findings) => {
             findings.iter().for_each(|finding| println!("{finding}"));
             ExitCode::FAILURE
