@@ -86,6 +86,12 @@ impl ControllerCalls for MenuCalls {
             };
             return Ok(vec![warning(document, place, "price", "nobody sells it")]);
         }
+        if let Some(place) = line_with(document, "truffle") {
+            return Ok(vec![Finding {
+                path: "/prices.yaml".to_string(),
+                ..warning(document, place, "price", "the price of truffle is old")
+            }]);
+        }
         let caviar = line_with(document, "caviar")
             .map(|place| warning(document, place, "price", "caviar has no price"));
         let lobster = line_with(document, "lobster").map(|place| Finding {

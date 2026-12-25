@@ -242,6 +242,18 @@ fn a_jump_reaches_the_definition_in_another_file() {
 }
 
 #[test]
+fn a_message_about_another_file_names_that_file_on_the_first_line() {
+    let project = Project::new(&[]);
+    let mut client = Client::start(&project, &json!(["utf-8"]));
+    client.open("menu.yaml", "dishes:\n  truffle: {}\n");
+    client.wait_until(
+        "menu.yaml",
+        &["0:0-0 /prices.yaml:2:1: the price of truffle is old"],
+    );
+    client.end();
+}
+
+#[test]
 fn a_slow_check_runs_after_opening_and_saving() {
     let project = Project::new(&[]);
     let mut client = Client::start(&project, &json!(["utf-8"]));

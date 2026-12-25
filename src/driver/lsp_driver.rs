@@ -697,7 +697,13 @@ impl Session<'_> {
         let Some(open) = self.open.get_mut(path).filter(|open| open.run == run) else {
             return;
         };
-        let findings = answer.unwrap_or_else(|reason| vec![failed(path, &reason)]);
+        let findings = match answer {
+            Ok(findings) => findings
+                .into_iter()
+                .map(|finding| shown_in(path, finding))
+                .collect(),
+            Err(reason) => vec![failed(path, &reason)],
+        };
         let earlier = open.saved.take();
         let had_findings = earlier.is_some_and(|(_, findings)| !findings.is_empty());
         let is_visible = had_findings || !findings.is_empty();
@@ -760,7 +766,7 @@ impl Session<'_> {
         let names = open.failed_names.iter().map(|reason| failed(path, reason));
         let mut findings: Vec<Finding> = names.collect();
         match self.driver.calls.check(kind, &open.document) {
-            Ok(more) => findings.extend(more),
+            Ok(more) => findings.extend(more.into_iter().map(|finding| shown_in(path, finding))),
             Err(error) => findings.push(failed(path, &error_chain(error.as_ref()))),
         }
         if let Some((text, saved)) = &open.saved {
@@ -827,6 +833,19 @@ fn paths_of(folders: &Value) -> Vec<String> {
 fn root_of(uri: &Value) -> Option<String> {
     let path = path_of(uri.as_str()?)?;
     Some(path.trim_end_matches('/').to_string())
+}
+
+fn shown_in(path: &str, finding: Finding) -> Finding {
+    if finding.path == path {
+        return finding;
+    }
+    let Place { line, column, .. } = finding.place;
+    Finding {
+        path: path.to_string(),
+        place: Place::START,
+        message: format!("{}:{line}:{column}: {}", finding.path, finding.message),
+        ..finding
+    }
 }
 
 fn failed(path: &str, reason: &str) -> Finding {
