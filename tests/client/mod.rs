@@ -27,11 +27,10 @@ static PROJECTS: AtomicUsize = AtomicUsize::new(0);
 
 pub fn program() -> PathBuf {
     let test = std::env::current_exe().expect("the path of the test");
-    let profile = test
-        .parent()
-        .and_then(|deps| deps.parent())
-        .expect("the directory of the profile");
-    profile.join("examples/menu")
+    test.ancestors()
+        .map(|directory| directory.join("examples/menu"))
+        .find(|program| program.is_file())
+        .expect("cargo builds the example menu before the tests")
 }
 
 pub struct Project {
