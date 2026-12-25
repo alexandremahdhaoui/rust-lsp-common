@@ -381,17 +381,27 @@ impl Project {
         let mut findings = file.reading.findings.clone();
         if let Some(names) = &file.names {
             let unknown = unknown_names(&file.reading.referred, &self.defined(names));
-            let knows_every_name =
-                self.unread_directories.is_empty() && self.unread_files.is_empty();
-            if knows_every_name {
-                findings.extend(unknown);
-            } else {
-                findings.extend(unknown.into_iter().map(warning));
-            }
+            findings.extend(
+                unknown
+                    .into_iter()
+                    .map(|finding| self.warning_if_unread(finding)),
+            );
         }
         findings.sort();
         findings.dedup();
         findings
+    }
+
+    fn warning_if_unread(&self, finding: Finding) -> Finding {
+        let file = self.unread_files.first().map(|unread| ("file", unread));
+        let directory = self.unread_directories.first();
+        match file.or(directory.map(|unread| ("directory", unread))) {
+            Some((what, unread)) => warning(Finding {
+                message: wording::or_defined_in(&finding.message, what, &unread.path),
+                ..finding
+            }),
+            None => finding,
+        }
     }
 }
 
