@@ -44,7 +44,7 @@ struct Reader {
     translated: String,
 }
 
-fn fixed(pattern: &str) -> Regex {
+pub(super) fn fixed(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a fixed pattern is right")
 }
 

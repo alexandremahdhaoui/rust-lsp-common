@@ -121,6 +121,7 @@ impl Reader<'_> {
         for (key, node) in value.node.entries() {
             self.word(&mut schema, &Value { key, node }, is_direct);
         }
+        self.check_names_of_choices(value);
         if schema.kind.is_none() && (schema.free.is_some() || !schema.properties.is_empty()) {
             schema.kind = Some(Kind::Object);
         }
@@ -140,7 +141,7 @@ impl Reader<'_> {
                 schema.kind = self.kind(beside_null.as_ref().unwrap_or(value));
             }
             "description" => {
-                schema.description = value.node.text().unwrap_or_default().trim().to_string()
+                schema.description = self.text(value).unwrap_or_default().trim().to_string()
             }
             "nullable" => schema.nullable |= self.switch(value),
             "properties" => {
@@ -178,10 +179,10 @@ impl Reader<'_> {
             "maxLength" => schema.bounds.max_length = self.count(value),
             "minItems" => schema.bounds.min_items = self.count(value),
             "maxItems" => schema.bounds.max_items = self.count(value),
-            "format" => schema.is_engine = value.node.text() == Some("engine"),
-            "x-defines" => schema.defines = self.text(value),
-            "x-refers" => schema.refers = self.text(value),
-            "x-spec-of" => schema.spec_of = self.text(value),
+            "format" => schema.is_engine = self.text(value).as_deref() == Some("engine"),
+            "x-defines" => schema.defines = self.name(value),
+            "x-refers" => schema.refers = self.name(value),
+            "x-spec-of" => schema.spec_of = self.name(value),
             _ if word.starts_with("x-") || IGNORED_WORDS.contains(&word) => {}
             _ => {
                 let message = format!("unsupported keyword {}", wording::quoted(word));
@@ -218,16 +219,16 @@ impl Reader<'_> {
     }
 
     fn free(&mut self, value: &Value) -> Option<Box<Schema>> {
-        match value.node.text() {
-            Some(_) => self.switch(value).then(Box::default),
-            None => Some(Box::new(self.schema(value, false))),
+        match value.node.body {
+            Body::Plain(_, PlainKind::Boolean) => self.switch(value).then(Box::default),
+            _ => Some(Box::new(self.schema(value, false))),
         }
     }
 
     fn discriminator(&mut self, schema: &mut Schema, value: &Value) {
         for entry in self.map(value) {
             match entry.key.text().unwrap_or_default() {
-                "propertyName" => schema.discriminator = self.text(&entry),
+                "propertyName" => schema.discriminator = self.name(&entry),
                 "mapping" => {
                     schema.choices.clear();
                     for choice in self.map(&entry) {
@@ -250,6 +251,21 @@ impl Reader<'_> {
                     );
                 }
             }
+        }
+        if matches!(value.node.body, Body::Map(_)) && value.node.get("propertyName").is_none() {
+            self.refuse(value.place(), wording::missing_key("propertyName"));
+        }
+    }
+
+    fn check_names_of_choices(&mut self, value: &Value) {
+        let discriminator = value.node.get("discriminator");
+        if discriminator.is_none_or(|words| words.get("mapping").is_some()) {
+            return;
+        }
+        let choices = value.node.get("oneOf").map_or(&[][..], Node::items);
+        for choice in choices.iter().filter(|choice| choice.get("$ref").is_none()) {
+            let message = "a choice with a discriminator needs a name, write its schema below components.schemas and refer to it";
+            self.refuse(value.entry(choice).place(), message.to_string());
         }
     }
 
@@ -288,10 +304,7 @@ impl Reader<'_> {
             .node
             .items()
             .iter()
-            .map(|node| Value {
-                key: value.key,
-                node,
-            })
+            .map(|node| value.entry(node))
             .collect()
     }
 
@@ -305,8 +318,18 @@ impl Reader<'_> {
     fn texts(&mut self, value: &Value) -> Vec<String> {
         self.list(value)
             .iter()
-            .filter_map(|entry| entry.node.text().map(str::to_string))
+            .filter_map(|entry| self.text(entry))
             .collect()
+    }
+
+    fn name(&mut self, value: &Value) -> Option<String> {
+        let written = self.text(value)?;
+        if written.is_empty() {
+            let message = wording::wrong_count("least", 1, "character", "characters", 0);
+            self.refuse(value.place(), message);
+            return None;
+        }
+        Some(written)
     }
 
     fn text(&mut self, value: &Value) -> Option<String> {
@@ -357,7 +380,15 @@ impl Reader<'_> {
     }
 }
 
-impl Value<'_> {
+impl<'n> Value<'n> {
+    fn entry(&self, node: &'n Node) -> Self {
+        let key = match node.first_place() {
+            Some(_) => node,
+            None => self.key,
+        };
+        Self { key, node }
+    }
+
     fn place(&self) -> Place {
         self.node
             .place
@@ -372,10 +403,7 @@ fn kind_beside_null<'n>(value: &Value<'n>) -> Option<Value<'n>> {
         [null, node] | [node, null] if is_null(null) && !is_null(node) => node,
         _ => return None,
     };
-    Some(Value {
-        key: value.key,
-        node,
-    })
+    Some(value.entry(node))
 }
 
 fn named_by_reference(schema: Schema) -> Choice {
