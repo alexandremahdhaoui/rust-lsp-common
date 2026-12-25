@@ -261,7 +261,7 @@ fn a_slow_check_runs_after_opening_and_saving() {
     client.save("menu.yaml");
     client.wait_until(
         "menu.yaml",
-        &["0:0-0 the lint failed: starting the program prices"],
+        &["0:0-0 lint failed: starting the program prices"],
     );
     client.end();
 }
@@ -328,7 +328,7 @@ fn a_panic_of_the_tool_is_a_finding_and_ends_the_progress() {
     let finding = &messages[messages.len() - 1]["params"]["diagnostics"][0];
     assert_eq!(
         finding["message"],
-        "the lint failed: the tool stopped with a panic: the pan exploded"
+        "lint failed: the tool stopped with a panic: the pan exploded"
     );
     client.end();
 }
@@ -340,7 +340,7 @@ fn a_place_before_the_first_line_is_a_finding_and_the_server_lives() {
     client.open("menu.yaml", "dishes:\n  nowhere: {}\n");
     client.wait_until(
         "menu.yaml",
-        &["0:0-0 the lint failed: the tool answered the place 0:1-1, lines and columns start with 1"],
+        &["0:0-0 lint failed: the tool answered the place 0:1-1, lines and columns start with 1"],
     );
     client.end();
 }
@@ -498,17 +498,62 @@ fn the_command_check_joins_the_findings_of_the_schema_and_of_the_tool_like_the_s
     assert!(wrong_key.starts_with(&format!("{}:3:5: ", project.path("menu.yaml"))));
     assert_eq!(
         no_price,
-        format!("{}:4:1: caviar has no price", project.path("menu.yaml"))
+        format!(
+            "{}:4:1: warning: caviar has no price",
+            project.path("menu.yaml")
+        )
     );
     assert_eq!(
         failed_names,
         format!(
-            "{}:1:1: the lint failed: reading the list of guests",
+            "{}:1:1: lint failed: reading the list of guests",
             project.path("weeks/one.yaml")
         )
     );
     assert!(wrong_dish.starts_with(&format!("{}:2:9: ", project.path("weeks/one.yaml"))));
     assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn only_an_error_fails_the_command_check() {
+    for (menu, line, code) in [
+        (
+            "dishes:\n  caviar: {}\n",
+            "2:1: warning: caviar has no price",
+            0,
+        ),
+        (
+            "dishes:\n  lobster: {}\n",
+            "2:1: info: the price of lobster changes every day",
+            0,
+        ),
+        (
+            "dishes:\n  noprices: {}\n",
+            "1:1: lint failed: starting the program prices",
+            1,
+        ),
+    ] {
+        let project = Project::new(&[("menu.yaml", menu)]);
+        let output = std::process::Command::new(client::program())
+            .args(["check", &project.path("")])
+            .output()
+            .expect("starting the example menu");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("{}:{line}\n", project.path("menu.yaml"))
+        );
+        assert_eq!(output.status.code(), Some(code), "{line}");
+    }
+}
+
+#[test]
+fn the_editor_shows_a_failed_lint_as_an_error() {
+    let project = Project::new(&[]);
+    let mut client = Client::start(&project, &json!(["utf-8"]));
+    client.open("notes.copy", "nocopies\n");
+    let report = client.report("notes.copy");
+    assert_eq!(report["diagnostics"][0]["severity"], 1);
+    client.end();
 }
 
 #[test]
@@ -520,7 +565,7 @@ fn a_failed_list_of_names_is_reported_and_blames_no_name() {
         client.messages("weeks/one.yaml"),
         [
             "1:8-9 the value 5 is no string, write a text, in quotes when it looks like a number",
-            "0:0-0 the lint failed: reading the list of guests"
+            "0:0-0 lint failed: reading the list of guests"
         ]
     );
     client.change("weeks/one.yaml", 2, "cook: Bob\n");
@@ -538,7 +583,7 @@ fn a_failed_question_for_the_kind_is_reported() {
     client.open("notes.copy", "nocopies\n");
     assert_eq!(
         client.messages("notes.copy"),
-        ["0:0-0 the lint failed: reading the list of copies"]
+        ["0:0-0 lint failed: reading the list of copies"]
     );
     client.change("notes.copy", 2, "text\n");
     client.save("notes.copy");
@@ -783,7 +828,7 @@ fn a_project_that_cannot_be_read_names_the_file() {
     assert_eq!(
         client.messages("weeks/one.yaml"),
         [format!(
-            "0:0-0 the lint failed: reading the files of the project {root:?}: reading {menu:?}: Permission denied (os error 13)"
+            "0:0-0 lint failed: reading the files of the project {root:?}: reading {menu:?}: Permission denied (os error 13)"
         )]
     );
     client.end();

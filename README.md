@@ -12,6 +12,8 @@ rust-lsp-common gives a Rust tool a language server for its YAML files. An OpenA
 
 A tool passes one `FileKind` for each kind of file, an adapter for each port, and an implementation of `ControllerCalls`. `ControllerCalls` adds checks that no document can describe, for example the result of another program. The example in `examples/menu` shows a complete tool with the commands `menu check DIRECTORY` and `menu lsp`.
 
+Every `Finding` has a severity. The command line prints an error as `FILE:LINE:COLUMN: MESSAGE`, and puts `warning:` or `info:` in front of the message of the other two severities. If `ControllerCalls` returns an error, the finding `lint failed: REASON` is an error too, because nobody checked the file.
+
 The server runs `ControllerCalls::check_on_save` in the background, so a slow check never stops the editor. An editor that offers `window.workDoneProgress` sees a progress with the title `Checking`. The progress begins when a person opens or saves a file, and it ends when every check is finished and every finding is sent. A request after the notification `didOpen` or `didSave` gets its answer after the begin of the progress.
 
 ## Cases

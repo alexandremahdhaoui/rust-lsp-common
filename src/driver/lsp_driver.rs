@@ -830,15 +830,12 @@ fn root_of(uri: &Value) -> Option<String> {
 }
 
 fn failed(path: &str, reason: &str) -> Finding {
-    Finding {
-        severity: Severity::Warning,
-        ..Finding::error(
-            path,
-            Place::START,
-            "lint-failed",
-            format!("the lint failed: {reason}"),
-        )
-    }
+    Finding::error(
+        path,
+        Place::START,
+        "lint-failed",
+        format!("lint failed: {reason}"),
+    )
 }
 
 fn last_text(changes: &Value) -> Option<&str> {

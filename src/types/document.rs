@@ -75,9 +75,14 @@ impl Finding {
 
 impl Display for Finding {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        let severity = match self.severity {
+            Severity::Error => "",
+            Severity::Warning => "warning: ",
+            Severity::Information => "info: ",
+        };
         write!(
             formatter,
-            "{}:{}:{}: {}",
+            "{}:{}:{}: {severity}{}",
             self.path, self.place.line, self.place.column, self.message
         )
     }

@@ -86,11 +86,18 @@ impl ControllerCalls for MenuCalls {
             };
             return Ok(vec![warning(document, place, "price", "nobody sells it")]);
         }
-        let place = line_with(document, "caviar");
-        Ok(place
-            .map(|place| warning(document, place, "price", "caviar has no price"))
-            .into_iter()
-            .collect())
+        let caviar = line_with(document, "caviar")
+            .map(|place| warning(document, place, "price", "caviar has no price"));
+        let lobster = line_with(document, "lobster").map(|place| Finding {
+            severity: Severity::Information,
+            ..warning(
+                document,
+                place,
+                "price",
+                "the price of lobster changes every day",
+            )
+        });
+        Ok(caviar.into_iter().chain(lobster).collect())
     }
 
     fn names(&self, _kind: &str, document: &Document) -> Result<Vec<Name>, CallError> {
@@ -180,10 +187,12 @@ fn main() -> ExitCode {
 
 fn check(driver: &LspDriver, root: &str) -> ExitCode {
     match driver.check(root) {
-        Ok(findings) if findings.is_empty() => ExitCode::SUCCESS,
         Ok(findings) => {
             findings.iter().for_each(|finding| println!("{finding}"));
-            ExitCode::FAILURE
+            let fails = findings
+                .iter()
+                .any(|finding| finding.severity == Severity::Error);
+            ExitCode::from(u8::from(fails))
         }
         Err(error) => {
             eprintln!("menu check: {}", error_chain(&error));
