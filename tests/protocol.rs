@@ -595,10 +595,12 @@ fn a_directory_that_cannot_be_read_is_a_warning_and_the_rest_is_checked() {
     let project = Project::new(&[
         ("a/shop.yaml", "caviar\n"),
         ("locked/shop.yaml", ""),
+        ("menu.yaml", MENU),
+        ("weeks/one.yaml", "monday: unknown_dish\n"),
         ("z/shop.yaml", "caviar\n"),
     ]);
-    let check = |locked: &str| {
-        set_mode(&project.path(locked), 0o000);
+    let check = |locked: &str, mode| {
+        set_mode(&project.path(locked), mode);
         let output = std::process::Command::new(client::program())
             .args(["check", &project.path("")])
             .output()
@@ -617,9 +619,15 @@ fn a_directory_that_cannot_be_read_is_a_warning_and_the_rest_is_checked() {
         ),
         ("z/shop.yaml", "caviar has no price"),
     ]
-    .map(|(path, message)| format!("{}:1:1: warning: {message}\n", project.path(path)));
-    assert_eq!(check("locked"), (lines.concat(), Some(0)));
-    assert_eq!(check(""), (String::new(), Some(1)));
+    .map(|(path, message)| format!("{}:1:1: warning: {message}\n", project.path(path)))
+    .concat();
+    for mode in [0o000, 0o444] {
+        assert_eq!(check("locked", mode), (lines.clone(), Some(0)), "{mode:o}");
+        assert_eq!(check("", mode), (String::new(), Some(1)), "{mode:o}");
+    }
+    let (output, code) = check("locked", 0o755);
+    assert!(output.contains("unknown_dish"), "{output}");
+    assert_eq!(code, Some(1));
 }
 
 #[test]

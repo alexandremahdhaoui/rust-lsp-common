@@ -35,13 +35,14 @@ impl ProjectFiles for ProjectDirectory {
             }
             paths.extend(found);
         }
+        paths.retain(|path| search.is_file(path));
         let mut unread_directories = search.unread_directories;
         let is_root = |unread: &ProjectFilesError| Path::new(&unread.path) == root;
         if let Some(at) = unread_directories.iter().position(is_root) {
             return Err(unread_directories.swap_remove(at));
         }
         let mut documents = Vec::new();
-        for path in paths.iter().filter(|path| path.is_file()) {
+        for path in &paths {
             let text = std::fs::read(path).map_err(|source| error(path, source))?;
             documents.push(Document {
                 path: path.to_string_lossy().into_owned(),
@@ -69,7 +70,6 @@ impl Search {
             return directories
                 .iter()
                 .map(|directory| directory.join(pattern))
-                .filter(|path| path.exists())
                 .collect();
         }
         directories
@@ -97,15 +97,28 @@ impl Search {
 
     fn entries(&mut self, directory: &Path) -> Vec<DirEntry> {
         let entries = std::fs::read_dir(directory).and_then(Iterator::collect);
-        entries.unwrap_or_else(|source: std::io::Error| {
-            if !matches!(
-                source.kind(),
-                ErrorKind::NotFound | ErrorKind::NotADirectory
-            ) {
-                self.unread_directories.push(error(directory, source));
-            }
+        entries.unwrap_or_else(|source| {
+            self.keep_unread(directory, source);
             Vec::new()
         })
+    }
+
+    fn is_file(&mut self, path: &Path) -> bool {
+        path.metadata()
+            .map(|facts| facts.is_file())
+            .unwrap_or_else(|source| {
+                self.keep_unread(path.parent().unwrap_or(path), source);
+                false
+            })
+    }
+
+    fn keep_unread(&mut self, directory: &Path, source: std::io::Error) {
+        if !matches!(
+            source.kind(),
+            ErrorKind::NotFound | ErrorKind::NotADirectory
+        ) {
+            self.unread_directories.push(error(directory, source));
+        }
     }
 }
 

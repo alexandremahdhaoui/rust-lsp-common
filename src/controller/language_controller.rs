@@ -363,7 +363,8 @@ impl Project {
 
     fn findings(&self, file: &FileReading) -> Vec<Finding> {
         let mut findings = file.reading.findings.clone();
-        if let Some(names) = &file.names {
+        let knows_every_name = self.unread_directories.is_empty();
+        if let Some(names) = file.names.as_ref().filter(|_| knows_every_name) {
             findings.extend(unknown_names(&file.reading.referred, &self.defined(names)));
         }
         findings.sort();
