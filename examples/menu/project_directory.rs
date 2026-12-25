@@ -104,12 +104,10 @@ impl Search {
     }
 
     fn is_file(&mut self, path: &Path) -> bool {
-        path.metadata()
-            .map(|facts| facts.is_file())
-            .unwrap_or_else(|source| {
-                self.keep_unread(path.parent().unwrap_or(path), source);
-                false
-            })
+        if let Err(source) = path.symlink_metadata() {
+            self.keep_unread(path.parent().unwrap_or(path), source);
+        }
+        path.is_file()
     }
 
     fn keep_unread(&mut self, directory: &Path, source: std::io::Error) {

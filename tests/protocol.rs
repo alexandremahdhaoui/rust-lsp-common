@@ -625,7 +625,10 @@ fn a_directory_that_cannot_be_read_is_a_warning_and_the_rest_is_checked() {
         assert_eq!(check("locked", mode), (lines.clone(), Some(0)), "{mode:o}");
         assert_eq!(check("", mode), (String::new(), Some(1)), "{mode:o}");
     }
+    let link = project.path("weeks/loop.yaml");
+    std::os::unix::fs::symlink(&link, &link).expect("linking");
     let (output, code) = check("locked", 0o755);
+    assert!(!output.contains("cannot read"), "{output}");
     assert!(output.contains("unknown_dish"), "{output}");
     assert_eq!(code, Some(1));
 }
