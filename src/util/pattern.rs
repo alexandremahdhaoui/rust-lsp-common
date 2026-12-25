@@ -105,6 +105,7 @@ impl Reader {
                 Some(mark @ ('|' | '^' | '$')) => {
                     self.at += 1;
                     self.translated.push(mark);
+                    characters += 1;
                     repeatable = 0;
                 }
                 Some(mark @ ('*' | '+' | '?' | '{')) => {

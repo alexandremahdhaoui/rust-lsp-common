@@ -517,7 +517,7 @@ fn a_part_of_a_document_that_nobody_checks_is_refused() {
         ],
     );
     assert_eq!(lines("a_pattern_outside_of_the_grammar").len(), 71);
-    assert_eq!(lines("a_pattern_at_its_limits").len(), 2);
+    assert_eq!(lines("a_pattern_at_its_limits").len(), 10);
     let allowed = lines("a_pattern_of_the_grammar");
     assert_eq!(allowed.len(), 1);
     assert!(allowed[0].starts_with("menu.yaml:1:1-5 unknown-key"));
