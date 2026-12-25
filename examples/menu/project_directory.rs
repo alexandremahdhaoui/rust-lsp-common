@@ -25,6 +25,8 @@ pub struct ProjectDirectory;
 
 impl ProjectFiles for ProjectDirectory {
     fn files(&self, root: &str, patterns: &[&str]) -> Result<FoundFiles, ProjectFilesError> {
+        let below = |pattern: &&str| glob::patterns_below(root, pattern);
+        let patterns: Vec<String> = patterns.iter().flat_map(below).collect();
         let root = PathBuf::from(format!("{root}/"));
         let mut search = Search::default();
         let mut paths = BTreeSet::new();
@@ -98,7 +100,8 @@ impl Search {
 
     fn read(&mut self, path: &Path) {
         if let Err(source) = path.symlink_metadata() {
-            let directory = path.parent().unwrap_or(path);
+            let exists = |directory: &&Path| directory.symlink_metadata().is_ok();
+            let directory = path.ancestors().find(exists).unwrap_or(path);
             self.found
                 .unread_directories
                 .extend(unread(directory, source));

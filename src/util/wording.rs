@@ -52,6 +52,17 @@ pub fn or_defined_in(message: &str, unread: &str, path: &str) -> String {
     format!("{message}{or} it may be defined in a {unread} that cannot be read: {path}")
 }
 
+pub fn no_file<'a>(patterns: impl Iterator<Item = &'a str>) -> String {
+    let patterns: Vec<&str> = patterns.collect();
+    if patterns.is_empty() {
+        return "no file to lint, this tool has no file patterns".to_string();
+    }
+    format!(
+        "no file to lint, no file matches {}",
+        alternatives(&patterns)
+    )
+}
+
 pub fn duplicate_key(name: &str) -> String {
     format!("duplicate key {}", quoted(name))
 }
@@ -137,6 +148,18 @@ mod tests {
             let message = unknown("key", word, allowed);
             assert_eq!(message, format!("unknown key \"{word}\", {expected}"));
         }
+    }
+
+    #[test]
+    fn the_warning_about_no_file_shows_the_patterns_of_the_tool() {
+        assert_eq!(
+            no_file(["a.yaml", "**/b.yaml"].into_iter()),
+            "no file to lint, no file matches a.yaml or **/b.yaml"
+        );
+        assert_eq!(
+            no_file(std::iter::empty()),
+            "no file to lint, this tool has no file patterns"
+        );
     }
 
     #[test]

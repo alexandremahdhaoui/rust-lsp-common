@@ -171,7 +171,7 @@ fn main() -> ExitCode {
     let kinds = vec![
         kind("menu", &["menu.yaml"], Some("Menu")),
         kind("week", &["weeks/*.yaml"], Some("Week")),
-        kind("shop", &["**/shop.yaml"], None),
+        kind("shop", &["**/shop.yaml", "**/stall/goods.yaml"], None),
         kind("copy", &[], None),
     ];
     let documents = Arc::new(EmbeddedDocuments::new([("menu", MENU)]));

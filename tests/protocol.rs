@@ -590,6 +590,71 @@ fn two_stars_find_a_file_in_every_directory() {
     client.end();
 }
 
+fn printed_by_check(directory: &str) -> (String, Option<i32>) {
+    let output = std::process::Command::new(client::program())
+        .args(["check", directory])
+        .output()
+        .expect("starting the example menu");
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        output.status.code(),
+    )
+}
+
+#[test]
+fn two_stars_also_stand_for_the_directories_above_the_root() {
+    let project = Project::new(&[
+        ("stall/goods.yaml", "caviar\n"),
+        ("stall/north/goods.yaml", "caviar\n"),
+        ("weeks/one.yaml", "monday: stw\n"),
+    ]);
+    let found = format!(
+        "{}:1:1: warning: caviar has no price\n",
+        project.path("stall/goods.yaml")
+    );
+    assert_eq!(printed_by_check(&project.path("stall")), (found, Some(0)));
+
+    let mut client = Client::start_with_roots(&project, &json!(["utf-8"]), &["stall"]);
+    client.open("stall/goods.yaml", "caviar\n");
+    client.wait_until("stall/goods.yaml", &["0:0-1 caviar has no price"]);
+    client.end();
+
+    let mut client = Client::start_with_roots(&project, &json!(["utf-8"]), &["weeks"]);
+    client.open("weeks/one.yaml", "monday: stw\n");
+    assert_eq!(
+        client.quiet_for(Duration::from_millis(200)),
+        Vec::<Value>::new(),
+        "a pattern without two stars starts at the root"
+    );
+    client.end();
+}
+
+#[test]
+fn a_directory_without_a_file_to_check_gives_a_warning_on_the_command_line() {
+    let project = Project::new(&[
+        ("stall/prices.txt", ""),
+        ("weeks/one.yaml", "monday: stw\n"),
+    ]);
+    std::fs::create_dir(project.path("empty")).expect("creating a directory");
+    for root in ["empty", "stall", "weeks"] {
+        let root = project.path(root);
+        let expected = format!(
+            "{root}:1:1: warning: no file to lint, no file matches menu.yaml, weeks/*.yaml, **/shop.yaml or **/stall/goods.yaml\n"
+        );
+        assert_eq!(printed_by_check(&root), (expected, Some(0)));
+    }
+
+    let mut client = Client::start_with_roots(&project, &json!(["utf-8"]), &["empty"]);
+    assert_eq!(
+        client.quiet_for(Duration::from_millis(200)),
+        Vec::<Value>::new(),
+        "an editor shows messages only for open files"
+    );
+    client.open("empty/shop.yaml", "caviar\n");
+    client.wait_until("empty/shop.yaml", &["0:0-1 caviar has no price"]);
+    client.end();
+}
+
 fn set_mode(path: &str, mode: u32) {
     std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode))
         .expect("changing the permissions");

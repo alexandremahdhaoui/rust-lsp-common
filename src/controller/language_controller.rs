@@ -184,9 +184,10 @@ impl LanguageControllerImpl {
             .max_by_key(|root| root.len());
         self.kinds.iter().find_map(|kind| {
             kind.files.iter().find_map(|pattern| match root {
-                Some(root) => {
-                    glob::matches(pattern, &path[root.len() + 1..]).then(|| (root.clone(), kind))
-                }
+                Some(root) => glob::patterns_below(root, pattern)
+                    .iter()
+                    .any(|pattern| glob::matches(pattern, &path[root.len() + 1..]))
+                    .then(|| (root.clone(), kind)),
                 None => glob::root_of(pattern, path).map(|root| (root.to_string(), kind)),
             })
         })
@@ -209,6 +210,16 @@ impl LanguageControllerImpl {
             .max_by_key(|root| root.len())
             .cloned()
             .unwrap_or(directory.to_string())
+    }
+
+    fn no_file(&self, root: &str) -> Finding {
+        let patterns = self.kinds.iter().flat_map(|kind| &kind.files);
+        warning(Finding::error(
+            root,
+            Place::START,
+            "no-file",
+            wording::no_file(patterns.map(String::as_str)),
+        ))
     }
 
     fn described_by(&self, kind: &str) -> Option<&DescribedBy> {
@@ -459,6 +470,9 @@ impl LanguageController for LanguageControllerImpl {
         }
         findings.extend(project.unread_directories.iter().map(unread_directory));
         findings.extend(project.unread_files.iter().map(unread_file));
+        if project.files.is_empty() && project.unread_files.is_empty() {
+            findings.push(self.no_file(root));
+        }
         findings.sort();
         findings.dedup();
         Ok(findings)

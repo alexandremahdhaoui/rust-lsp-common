@@ -55,9 +55,56 @@ pub fn root_of<'a>(pattern: &str, path: &'a str) -> Option<&'a str> {
         .map(|(start, _)| &path[..start])
 }
 
+pub fn patterns_below(root: &str, pattern: &str) -> Vec<String> {
+    let parts: Vec<&str> = pattern.split('/').collect();
+    if parts[0] != "**" {
+        return vec![pattern.to_string()];
+    }
+    let directories: Vec<&str> = root.split('/').filter(|name| !name.is_empty()).collect();
+    (0..parts.len())
+        .filter(|&start| start == 0 || parts[start - 1] != "**")
+        .filter(|&start| {
+            let above = start + usize::from(parts[start] == "**");
+            matches_names(&parts[..above], &directories)
+        })
+        .map(|start| parts[start..].join("/"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_root_can_contain_the_first_directories_of_a_pattern_with_two_stars() {
+        for (root, pattern, below) in [
+            ("/p/e2e", "e2e/cases.yaml", vec!["e2e/cases.yaml"]),
+            ("/p", "**/e2e/cases.yaml", vec!["**/e2e/cases.yaml"]),
+            (
+                "/p/e2e",
+                "**/e2e/cases.yaml",
+                vec!["**/e2e/cases.yaml", "cases.yaml"],
+            ),
+            (
+                "/p/driver",
+                "**/driver/*/cli.yaml",
+                vec!["**/driver/*/cli.yaml", "*/cli.yaml"],
+            ),
+            (
+                "/p/driver/cli",
+                "**/driver/*/cli.yaml",
+                vec!["**/driver/*/cli.yaml", "cli.yaml"],
+            ),
+            (
+                "/p/a/x",
+                "**/a/**/b.yaml",
+                vec!["**/a/**/b.yaml", "**/b.yaml"],
+            ),
+            ("", "**/*/b.yaml", vec!["**/*/b.yaml"]),
+        ] {
+            assert_eq!(patterns_below(root, pattern), below, "{root} {pattern}");
+        }
+    }
 
     #[test]
     fn a_star_stands_for_a_part_of_one_name() {
